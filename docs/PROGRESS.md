@@ -24,7 +24,7 @@ Design: `docs/superpowers/specs/2026-12-05-contra-coop-design.md` · Plan: `docs
 
 ## Open items
 - **Polish:** the landscape chat strip is cramped; move the chat into the side panels.
-- **Unverified in game:** the ENDING phase, scroll on the vertical stage (3), and the B barrier.
+- **ROM checks:** final-stage clear, Stage 3 vertical screen wrap, B pickup protection and life stealing now have controlled, assisted-ROM regression fixtures.
 - **Slow Shorts:** renders replay from decision 0, so Shorts late in a run are slow.
 - **Stale samples:** `renders/` samples predate the tagline fix.
 - **Disk space:** about 4 GB free; a long practice tape is about 0.4 GB.

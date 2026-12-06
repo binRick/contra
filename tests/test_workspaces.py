@@ -110,3 +110,18 @@ def test_workspace_practice_imports(tmp_path):
     r = subprocess.run(["uv", "run", "python", "-m", "referee", "practice", "--help"],
                        cwd=ws, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_refresh_updates_rules_runtime_and_brief_without_touching_player(tmp_path):
+    from referee.workspaces import refresh_workspace, render_brief
+    ws = make_workspace(REPO, 'claude', tmp_path / 'ws')
+    player = ws / 'players/claude/run'
+    player.write_text('MY PLAYER')
+    (ws / 'rules/RULES.md').write_text('STALE')
+    (ws / 'referee/stale_module.py').write_text('stale')
+    refresh_workspace(REPO, 'claude', ws, Path('/Users/Shared/contra-assets'))
+    assert player.read_text() == 'MY PLAYER'
+    assert (ws / 'rules/RULES.md').read_bytes() == (REPO / 'rules/RULES.md').read_bytes()
+    assert (ws / 'BRIEF.md').read_text() == render_brief('claude', REPO)
+    assert not (ws / 'referee/stale_module.py').exists()
+    assert '/Users/Shared/contra-assets/Contra.zip' in (ws / 'contra.toml').read_text()

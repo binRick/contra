@@ -94,7 +94,7 @@ def _run(coro_fn, cfg, series_dir: Path, screen, *args) -> int:
 
     try:
         state = asyncio.run(coro_fn(cfg, series_dir, *args, screen))
-    except StalePlayerError as e:
+    except (StalePlayerError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
     finally:
@@ -129,8 +129,8 @@ def series_cli(kind: str, argv: list[str]) -> int:
     a = ap.parse_args(argv)
     cfg = load_config()
     out = (a.out.expanduser() if a.out else cfg.tapes_dir / f"{kind}-{_stamp()}").resolve()
-    if (out / SERIES_FILE).exists():
-        print(f"{out} already holds a series; resume it instead", file=sys.stderr)
+    if out.exists() and any(out.iterdir()):
+        print(f"{out} is not empty; use a fresh folder or resume its series", file=sys.stderr)
         return 1
     try:
         if not start_state_path(cfg).exists():

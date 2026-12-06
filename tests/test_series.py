@@ -24,6 +24,8 @@ SHOTS = Path(tempfile.mkdtemp(prefix="contra-shots-"))  # a shared screenshot ro
 def players_can_read_shots(monkeypatch):
     """No player users here: the player users' read check passes, unless a test says otherwise."""
     monkeypatch.setattr(series_mod, "_user_can_read", lambda user, root: True)
+    monkeypatch.setattr(series_mod, "_user_can_write", lambda user, root: False)
+    monkeypatch.setattr(series_mod, "_user_uid", lambda user: {"contraclaude": 5011, "contrachatgpt": 5012}.get(user, 5013))
 
 
 def series_cfg():
@@ -290,3 +292,48 @@ def test_series_cli_refuses_an_empty_screenshot_root(tmp_path):
                        cwd=cfg.root, capture_output=True, text=True, env={**os.environ, "CONTRA_SHOTS_ROOT": ""})
     assert p.returncode == 1 and "refused" in p.stderr and "screenshot root" in p.stderr
     assert not (tmp_path / "s").exists()
+
+
+def test_series_rejects_account_aliases_with_same_uid(monkeypatch):
+    monkeypatch.setattr(series_mod, '_user_uid', lambda user: 5011)
+    with pytest.raises(EntrantError, match='two different users'):
+        series_state(series_cfg(), 'players/claude', 'players/chatgpt')
+
+
+def test_series_refuses_writable_screenshot_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(series_mod, '_user_can_write', lambda user, root: True)
+    with pytest.raises(ShotsRootError, match='can write'):
+        verify_series_shots_root(_shots(SHOTS), tmp_path)
+
+
+def test_new_series_does_not_adopt_an_old_run(tmp_path):
+    _tape_stub(tmp_path / 'run1')
+    with pytest.raises(series_mod.SeriesFormatError, match='empty output'):
+        asyncio.run(run_series(series_cfg(), tmp_path, series(), emu=object()))
+
+
+def test_series_tape_identity_requires_matching_seats_rules_and_state(tmp_path):
+    from referee.run import _meta
+    from referee.tape import TapeWriter, TapeReader
+    cfg = series_cfg(); spec = series().next_run()
+    class E:
+        fps = 60
+        sample_rate = 44100
+    meta = _meta(spec, cfg, E())
+    w = TapeWriter(tmp_path, meta, spec.start_state.read_bytes())
+    series_mod._verify_run_tape(cfg, spec, TapeReader(tmp_path))
+    meta['seats']['P1']['player'] = 'chatgpt'
+    (tmp_path / 'meta.json').write_text(json.dumps(meta))
+    with pytest.raises(series_mod.SeriesFormatError, match='approved entrant'):
+        series_mod._verify_run_tape(cfg, spec, TapeReader(tmp_path))
+
+
+def test_actual_png_must_be_readable_and_not_writable(tmp_path, monkeypatch):
+    monkeypatch.setattr(series_mod, '_user_can_read_file', lambda user, path: False)
+    with pytest.raises(ShotsRootError, match='read-only access'):
+        series_mod.verify_player_shot(series_cfg(), tmp_path / '000001.png')
+    monkeypatch.setattr(series_mod, '_user_can_read_file', lambda user, path: True)
+    series_mod.verify_player_shot(series_cfg(), tmp_path / '000001.png')
+    monkeypatch.setattr(series_mod, '_user_can_write', lambda user, path: path.name == '000001.png')
+    with pytest.raises(ShotsRootError, match='read-only access'):
+        series_mod.verify_player_shot(series_cfg(), tmp_path / '000001.png')

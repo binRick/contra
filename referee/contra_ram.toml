@@ -100,6 +100,16 @@ width = 1
 offset = 0xaf
 width = 1
 
+# B barrier protection, separate from the new-life blink timer above. Replacing a real R
+# pickup with B in a fixture sets P1's $B0 to 128 while $AE stays zero. The commando remains alive.
+[p1_barrier]
+offset = 0xb0
+width = 1
+
+[p2_barrier]
+offset = 0xb1
+width = 1
+
 # Weapon. Low nibble: 0 normal, 1 M, 2 F, 3 S, 4 L (shots confirmed by writing each value and screenshotting
 # the bullets). Bit 4 (0x10): the R rapid-fire power-up (P1 picked up the stage 1 R falcon: 0 -> 16).
 [p1_weapon]
@@ -110,7 +120,8 @@ width = 1
 offset = 0xab
 width = 1
 
-# Horizontal stage progress: scroll_screen screens of 256 pixels plus scroll pixels in the current screen.
+# Stage progress: scroll_screen screens plus scroll pixels. Horizontal screens are 256 pixels;
+# Stage 3 vertical screens are 240 (the camera crosses 0/239 -> 1/3 by four pixels).
 # Stage 1 starts at 0/0 and the boss wall is at screen 12, pixel 0. The screen scrolls only while the
 # leading commando walks right past mid-screen and the other one is not pinned at the left edge.
 [scroll]

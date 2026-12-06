@@ -4,6 +4,7 @@ import pytest
 
 from referee.buttons import to_mask
 from referee.menus import BOOT_SCRIPT, boot_state_path, boot_to_stage1, start_state_path
+from referee.devtools import parse_script, run_script
 
 pytestmark = pytest.mark.rom
 
@@ -28,6 +29,16 @@ def _hashes(emu, state: bytes, p1_mask: int, frames: int = 60) -> list[str]:
 
 def test_start_state_accepts_input(emu, stage1):
     assert _hashes(emu, stage1, to_mask(["right"])) != _hashes(emu, stage1, 0)
+
+
+def test_official_start_is_settled_rather_than_first_input_frame(emu):
+    emu.power_on()
+    script = parse_script(BOOT_SCRIPT)
+    count, p1, p2 = script[-1]
+    script[-1] = (count - 40, p1, p2)
+    run_script(emu, script)
+    early = emu.save_state()
+    assert _hashes(emu, early, to_mask(["right"]), 20) != _hashes(emu, early, 0, 20)
 
 
 def test_boot_script_has_no_konami_code():

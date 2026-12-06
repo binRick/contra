@@ -1,6 +1,7 @@
 """The series runner: official series (Claude and ChatGPT swap seat P1 from run to run) and practice, each run recorded
 under one folder and resumable at any point (spec §7)."""
 import json
+import hashlib
 import os
 import pwd
 import subprocess
@@ -43,6 +44,39 @@ def _user_can_read(user: str, root: Path) -> bool:
     return p.returncode == 0
 
 
+
+def _user_can_write(user: str, path: Path) -> bool:
+    try:
+        p = subprocess.run(["sudo", "-n", "-u", user, "/bin/test", "-w", str(path)],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        return p.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return True  # inability to verify read-only access is a refusal
+
+
+def _user_can_read_file(user: str, path: Path) -> bool:
+    try:
+        return subprocess.run(["sudo", "-n", "-u", user, "/bin/test", "-r", str(path)],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def verify_player_shot(cfg: Config, path: Path) -> None:
+    """Check the actual run directory and published PNG, once on each start/resume."""
+    for info in cfg.players.values():
+        if info.run_as and (not _user_can_read(info.run_as, path.parent)
+                            or not _user_can_read_file(info.run_as, path)
+                            or _user_can_write(info.run_as, path.parent) or _user_can_write(info.run_as, path)):
+            raise ShotsRootError(f"{info.run_as} lacks read-only access to screenshot {path}")
+
+
+def _user_uid(user: str) -> int:
+    try:
+        return pwd.getpwnam(user).pw_uid
+    except KeyError as e:
+        raise EntrantError(f"unknown player user {user!r}") from e
+
 def verify_series_shots_root(cfg: Config, series_dir: Path) -> None:
     """The series (start and every resume) puts the players' screenshots under a shared root ([dirs] shots, or
     CONTRA_SHOTS_ROOT): set, an existing folder, outside the operator's home and the series folder (both private), and
@@ -64,6 +98,8 @@ def verify_series_shots_root(cfg: Config, series_dir: Path) -> None:
         info = cfg.players.get(key)
         if info is not None and info.run_as and not _user_can_read(info.run_as, root):
             raise ShotsRootError(f"{info.run_as} ([players.{key}]) cannot read the screenshot root {root}")
+        if info is not None and info.run_as and _user_can_write(info.run_as, root):
+            raise ShotsRootError(f"{info.run_as} can write the screenshot root {root}")
 
 
 def verify_series_entrants(cfg: Config, claude_spec: str, chatgpt_spec: str) -> None:
@@ -86,9 +122,12 @@ def verify_series_entrants(cfg: Config, claude_spec: str, chatgpt_spec: str) -> 
             problems.append(f"[players.{key}] run_as is {info.run_as!r}, the operator's own user; "
                             f"the series needs a separate user")
         else:
-            users[key] = info.run_as
+            uid = _user_uid(info.run_as)
+            if uid in (0, os.getuid()):
+                problems.append(f"{info.run_as} must have an unprivileged UID distinct from the operator")
+            users[key] = uid
     if len(users) == 2 and len(set(users.values())) == 1:
-        problems.append(f"both series players run as {next(iter(users.values()))!r}; they need two different users")
+        problems.append(f"both series players have UID {next(iter(users.values()))!r}; they need two different users")
     specs = {"claude": claude_spec, "chatgpt": chatgpt_spec}
     for key in ENTRANTS:
         spec = specs[key]
@@ -219,6 +258,27 @@ def _verify(cfg: Config, series_dir: Path, state: SeriesState) -> None:
         verify_series_shots_root(cfg, series_dir)
 
 
+
+def _verify_run_tape(cfg: Config, spec: RunSpec, reader: TapeReader) -> None:
+    expected = {"run_id": spec.run_id, "run_no": spec.run_no, "rom_sha1": cfg.rom_sha1,
+                "core_sha1": cfg.core_sha1,
+                "rules_sha256": hashlib.sha256((cfg.root / "rules/RULES.md").read_bytes()).hexdigest(),
+                "start_state_sha256": hashlib.sha256(spec.start_state.read_bytes()).hexdigest()}
+    if any(reader.meta.get(k) != v for k, v in expected.items()):
+        raise SeriesFormatError(f"{reader.dir}: run identity, assets or rules do not match the approved series")
+    for side, seat in [("P1", spec.p1), ("P2", spec.p2)]:
+        actual = reader.meta.get("seats", {}).get(side, {})
+        info = cfg.players[seat.player]
+        if (actual.get("player") != seat.player or actual.get("character") != seat.character
+                or actual.get("spec") != seat.spec or actual.get("model") != info.model
+                or actual.get("effort") != info.effort):
+            raise SeriesFormatError(f"{reader.dir}: {side} is not its approved entrant")
+    if hashlib.sha256(reader.start_state()).hexdigest() != expected["start_state_sha256"]:
+        raise SeriesFormatError(f"{reader.dir}: start state was changed")
+    result = reader.result()
+    if result is not None and result.get("run_id") != spec.run_id:
+        raise SeriesFormatError(f"{reader.dir}: result belongs to another run")
+
 async def run_series(cfg: Config, series_dir: Path, state: SeriesState, screen: ScreenSink | None = None,
                      emu: Emulator | None = None) -> SeriesState:
     """Play the runs still to play, stopping at the first paused one. Run folders already on disk are used as they
@@ -227,6 +287,8 @@ async def run_series(cfg: Config, series_dir: Path, state: SeriesState, screen: 
     by an earlier attempt are cleared (or refused, StalePlayerError) by the run loop before each run starts."""
     series_dir = Path(series_dir)
     _verify(cfg, series_dir, state)
+    if state.kind == "series" and not (series_dir / SERIES_FILE).exists() and series_dir.exists() and any(series_dir.iterdir()):
+        raise SeriesFormatError("a new series needs an empty output directory")
     state.save(series_dir)
     os.chmod(series_dir, 0o700)  # the series folder holds the tapes: the operator's only
     own = emu is None
@@ -235,6 +297,8 @@ async def run_series(cfg: Config, series_dir: Path, state: SeriesState, screen: 
         while (spec := state.next_run()) is not None:
             run_dir = series_dir / spec.run_id
             reader = TapeReader(run_dir) if (run_dir / "meta.json").exists() else None
+            if reader is not None and state.kind == "series":
+                _verify_run_tape(cfg, spec, reader)
             if reader is not None and (done := reader.result()) is not None:
                 result = RunResult(**done)
             else:

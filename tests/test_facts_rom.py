@@ -79,6 +79,9 @@ def test_life_steal(emu, cfg):
     after = read_facts(emu.ram())
     assert after.p2.state in ("respawning", "alive") and after.p2.lives == 0
     assert after.p1.lives == 0
+    from replay.stats import stole
+
+    assert stole([{"facts": before.to_json()}, {"facts": after.to_json()}], 1, "p2", "p1")
 
 
 def test_stage1_clear_then_stage2_intro(emu, cfg):
@@ -93,3 +96,39 @@ def test_stage1_clear_then_stage2_intro(emu, cfg):
     assert seen[intro].stage == 2 and seen[clear].stage == 1
     assert seen[-1].phase == Phase.PLAYING and seen[-1].stage == 2
     assert seen[-1].p1.score - f.p1.score >= 10000
+
+
+def test_barrier_pickup_has_its_own_protection_timer(emu, cfg):
+    from tests.rom_states import BARRIER_PICKUP_FRAME, STAGE1_ROUTE, _route_frames
+
+    emu.load_state(fixture_state(cfg, emu, "pre_barrier_pickup"))
+    assert emu.ram()[0xAE] == emu.ram()[0xB0] == 0
+    emu.step(*_route_frames(STAGE1_ROUTE)[BARRIER_PICKUP_FRAME - 1])
+    f = read_facts(emu.ram())
+    assert (emu.ram()[0xAE], emu.ram()[0xB0]) == (0, 128)
+    assert f.p1.invincible and f.p1.state == "alive"
+
+
+def test_stage3_scroll_boundary_is_continuous(emu, cfg):
+    emu.load_state(fixture_state(cfg, emu, "stage3_start"))
+    for _ in range(50):
+        emu.step([], [])
+    emu.step(["jump"], ["jump"])
+    for a in (0x31A, 0x31B):
+        emu.poke_ram(a, 72)  # place both jumping commandos at the vertical camera trigger
+    emu.poke_ram(0x65, 235)  # exercise the next screen boundary without climbing a whole screen
+    values = []
+    for _ in range(3):
+        values.append((emu.ram()[0x64], emu.ram()[0x65], read_facts(emu.ram()).scroll))
+        emu.step([], [])
+    assert values == [(0, 235, 235), (0, 239, 239), (1, 3, 243)]
+
+
+def test_stage8_ends_on_the_actual_final_boss_destroyed_frame(emu, cfg):
+    emu.load_state(fixture_state(cfg, emu, 'pre_stage8_clear'))
+    before = read_facts(emu.ram())
+    assert before.stage == 8 and before.phase == Phase.PLAYING
+    emu.step([], [])
+    after = read_facts(emu.ram())
+    assert emu.ram()[0x2C] == 8 and after.phase == Phase.ENDING
+    assert after.p1.score + after.p2.score >= 500000  # boss award precedes the clear flag by one frame

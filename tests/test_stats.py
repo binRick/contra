@@ -69,9 +69,12 @@ def test_kills_est_counts_score_rises(tmp_path):
 
 
 def test_lives_stolen(tmp_path):
-    same = [dec(1), dec(2, p1=cmd(lives=3), p2=cmd(lives=1))]
-    nxt = [dec(1), dec(2, p1=cmd(lives=3)), dec(3, p1=cmd(lives=3), p2=cmd(lives=1))]
-    none = [dec(1), dec(2, p1=cmd(lives=3), p2=cmd(lives=2))]
+    out = cmd(lives=0, state="out")
+    back = cmd(lives=0, state="respawning")
+    same = [dec(1, p1=out, p2=cmd(lives=1)), dec(2, p1=back, p2=cmd(lives=0)),
+            dec(3, p1=cmd(lives=0), p2=cmd(lives=0))]
+    nxt = [dec(1, p1=out), dec(2, p1=back), dec(3, p1=cmd(lives=0), p2=cmd(lives=1))]
+    none = [dec(1, p1=out), dec(2, p1=out, p2=cmd(lives=1))]
     assert rep(tmp_path / "a", same)["players"]["claude"]["lives_stolen"] == 1
     assert rep(tmp_path / "b", nxt)["players"]["claude"]["lives_stolen"] == 1
     assert rep(tmp_path / "c", none)["players"]["claude"]["lives_stolen"] == 0
@@ -172,3 +175,21 @@ def test_decisions_answered_and_sentences(tmp_path):
                        dec(3, a1=ans(status="broken", reason="json"))])
     c = r["players"]["claude"]
     assert c["decisions_answered"] == 1 and c["talk"]["sentences"] == 3
+
+
+def test_terminal_block_score_death_and_actual_weapon_time(tmp_path):
+    r = dec(1, p1=cmd(lives=0, weapon='S'))
+    r['frame_hashes'] = ['h'] * 3
+    r['applied'] = {s: plan[:3] for s, plan in r['applied'].items()}
+    r['facts_after'] = {**r['facts'], 'p1': cmd(lives=0, score=10000, state='dying', weapon='S')}
+    p = rep(tmp_path, [r])['players']['claude']
+    assert p['score'] == 10000 and p['kills_est'] == 1
+    assert len(p['deaths']) == 1 and p['weapons'] == {'S': 3 / FPS}
+
+
+def test_post_block_events_are_not_counted_again_next_decision(tmp_path):
+    a = dec(1, p1=cmd(lives=0, state='out'), p2=cmd(lives=1))
+    a['facts_after'] = {**a['facts'], 'p1': cmd(lives=0, state='respawning'), 'p2': cmd(lives=0)}
+    b = dec(2, p1=cmd(lives=0, state='respawning'), p2=cmd(lives=0))
+    b['facts_after'] = b['facts']
+    assert rep(tmp_path, [a, b])['players']['claude']['lives_stolen'] == 1

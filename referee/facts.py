@@ -51,7 +51,7 @@ RAM_MAP_PATH = Path(__file__).parent / "contra_ram.toml"
 REQUIRED_ENTRIES = (
     "game_routine", "level_routine", "stage", "scroll", "scroll_screen",
     *(f"{p}_{f}" for p in ("p1", "p2")
-      for f in ("lives", "score", "x", "y", "state", "game_over", "invincible", "weapon")),
+      for f in ("lives", "score", "x", "y", "state", "game_over", "invincible", "barrier", "weapon")),
 )  # fmt: skip
 ENCODINGS = ("bin", "bcd", "digits")
 SCORE_UNIT = 100  # the score bytes count hundreds
@@ -153,12 +153,13 @@ def _phase(game: str, level: str, stage: int, both_out: bool) -> Phase:
 
 def _commando(ram: bytes, m: RamMap, p: str) -> Commando:
     raw_state = m[f"{p}_state"].name(ram)
-    invincible = m[f"{p}_invincible"].value(ram) > 0
+    respawn_protection = m[f"{p}_invincible"].value(ram) > 0
+    invincible = respawn_protection or m[f"{p}_barrier"].value(ram) > 0
     if m[f"{p}_game_over"].value(ram):
         state = "out"
     elif raw_state == "dead":
         state = "dying"
-    elif raw_state == "dropping" or invincible:
+    elif raw_state == "dropping" or respawn_protection:
         state = "respawning"  # a new life drops in and blinks for 128 frames
     else:
         state = "alive"
@@ -185,7 +186,7 @@ def read_facts(ram: bytes, ram_map: RamMap | None = None) -> Facts:
         stage=stage,
         phase=_phase(m["game_routine"].name(ram), m["level_routine"].name(ram), stage,
                      p1.state == "out" and p2.state == "out"),  # fmt: skip
-        scroll=m["scroll_screen"].value(ram) * 256 + m["scroll"].value(ram),
+        scroll=m["scroll_screen"].value(ram) * (240 if stage == 3 else 256) + m["scroll"].value(ram),
         p1=p1,
         p2=p2,
     )

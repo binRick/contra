@@ -110,6 +110,8 @@ def _meta(spec: RunSpec, cfg: Config, emu: Emulator) -> dict:
         "header_label": spec.header_label,
         "seats": {"P1": seat(spec.p1), "P2": seat(spec.p2)}, "fps": emu.fps, "sample_rate": emu.sample_rate,
         "frames_per_decision": cfg.frames_per_decision, "answer_timeout_s": cfg.answer_timeout_s,
+        "rules_sha256": hashlib.sha256((cfg.root / "rules/RULES.md").read_bytes()).hexdigest(),
+        "start_state_sha256": hashlib.sha256(spec.start_state.read_bytes()).hexdigest(),
         "started_wall": _wall_ms(),
     }
 
@@ -126,6 +128,7 @@ class _Run:
         self.emu, self.spec, self.cfg, self.dir, self.screen = emu, spec, cfg, run_dir, screen
         self.seats = {"P1": spec.p1, "P2": spec.p2}
         self.commands = {side: player_command(seat.spec, cfg) for side, seat in self.seats.items()}
+        self._shots_verified = False
         self.stage = 1  # the stage of the last facts read
         self.decisions: list[dict] = []  # the effective decision records so far (the tape's, then this attempt's)
         # What each side has said to its partner in those records, oldest first: the next decide message's
@@ -237,7 +240,7 @@ class _Run:
             if self._at_cap():
                 return self._pause("stuck", None)
             if not accepts_input(f.phase):
-                self._skip()
+                await self._skip()
                 continue
             paused = await self._decide(f)
             if paused:
@@ -255,11 +258,12 @@ class _Run:
         limit = self.cfg.partner_said_max
         return [dict(m) for m in self.said["P2" if side == "P1" else "P1"][-limit:]] if limit > 0 else []
 
-    def _skip(self) -> None:
+    async def _skip(self) -> None:
         """Run with no buttons while the game ignores input, then log that it did."""
         frame_start, hashes = self.emu.frame_count, []
         while len(hashes) < MAX_SKIP_FRAMES:
             hashes.append(self.emu.step((), ()))
+            await asyncio.sleep(0)  # exit polling must keep running during long intros and clears
             if self.screen:
                 self._show("skipped", self.emu.frame_count, self.emu.frame_png())
             phase = read_facts(self.emu.ram()).phase
@@ -291,6 +295,7 @@ class _Run:
         frame_start, hashes = self.emu.frame_count, []
         for i in range(n):
             hashes.append(self.emu.step(applied["P1"][i], applied["P2"][i]))
+            await asyncio.sleep(0)
             if self.screen:
                 holding = {s: set(applied[s][i]) for s in SIDES}
                 self._show("frame", self.emu.frame_count, self.emu.frame_png(), i, holding)
@@ -301,7 +306,8 @@ class _Run:
         self.tape.write_state(d, self.emu.save_state())  # before the record, so a record never lacks its state
         record = {
             "type": "decision", "decision": d, "attempt": self.attempt, "stage": f.stage, "frame_start": frame_start,
-            "facts": f.to_json(), "screenshot": shot, "screenshot_sha1": hashlib.sha1(png).hexdigest(),
+            "facts": f.to_json(), "facts_after": read_facts(self.emu.ram()).to_json(),
+            "screenshot": shot, "screenshot_sha1": hashlib.sha1(png).hexdigest(),
             "wall_asked": wall_asked, "answers": {s: _answer_record(a) for s, a in answers.items()}, "applied": applied,
             "frame_hashes": hashes, "wall_done": _wall_ms(),
         }
@@ -311,6 +317,8 @@ class _Run:
         out = {s: f"{s} down: {self.failures[s]} failed answers in a row" for s in SIDES
                if self.failures[s] >= self.cfg.down_after_failures}
         if out:  # the failing decision stands; the match pauses after it (on resume, from the streaks if need be)
+            await asyncio.sleep(0)
+            out.update(await self._lost())
             return self._down(d, out)
         return None
 
@@ -426,6 +434,11 @@ class _Run:
         tmp.write_bytes(png)
         os.chmod(tmp, 0o644)
         os.replace(tmp, path)  # a player never sees a half-written file
+        if not self._shots_verified and any(player_run_as(seat.spec, self.cfg) for seat in self.seats.values()):
+            from referee.series import verify_player_shot
+
+            verify_player_shot(self.cfg, path)
+            self._shots_verified = True
         return path
 
     def _void_shots(self, after: int) -> None:

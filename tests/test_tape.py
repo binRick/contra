@@ -138,10 +138,12 @@ def test_strip_why(tmp_path):
     for x in a:
         for ans in x.get("answers", {}).values():
             ans["why"] = ans["raw"] = ""
+    for ans in a[2]["answers"].values():  # the first attempt at decision 2 was rolled back
+        ans["to_partner"] = ""
     assert a == b
     assert any(x["type"] == "rollback" for x in b)
     assert [ans["to_partner"] for x in b for ans in x.get("answers", {}).values()] == \
-        ["P1 says 1", "P2 says 1", "P1 says 2", "P2 says 2", "P1 says 2", "P2 says 2"]
+        ["P1 says 1", "P2 says 1", "", "", "P1 says 2", "P2 says 2"]
 
 
 def _strings(obj):
@@ -292,3 +294,26 @@ def test_tape_dummy_replays_applied_buttons(tmp_path, cfg):
         except ValueError:
             continue
         raise AssertionError(bad)
+
+
+def test_training_chat_excludes_pause_voided_and_incomplete_answers(tmp_path):
+    src, dst = tmp_path / 'src', tmp_path / 'dst'
+    w = TapeWriter(src, {}, start_state=b'S')
+    w.append(dec(1))
+    voided = dec(2)
+    voided['answers']['P1']['to_partner'] = 'VOIDED'
+    w.append(voided)
+    w.append({'type': 'pause', 'answers': {'P1': {'status': 'ok', 'to_partner': 'UNDELIVERED'}}})
+    w.append({'type': 'rollback', 'to_decision': 1})
+    replacement = dec(2)
+    replacement['answers']['P2']['status'] = 'late'
+    replacement['answers']['P2']['to_partner'] = 'LATE'
+    w.append(replacement)
+    incomplete = dec(3, full=False)
+    incomplete['answers']['P1']['to_partner'] = 'INCOMPLETE'
+    w.append(incomplete)
+    strip_why(src, dst)
+    text = (dst / 'records.jsonl').read_text()
+    assert all(secret not in text for secret in ['VOIDED', 'UNDELIVERED', 'LATE', 'INCOMPLETE'])
+    assert 'P1 says 1' in text and 'P1 says 2' in text
+    assert 'UNDELIVERED' in (src / 'records.jsonl').read_text()

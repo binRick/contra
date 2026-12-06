@@ -29,7 +29,7 @@ def test_window_clamped_at_the_end(tmp_path):
 def test_life_stolen_ranks_above_a_lone_death(tmp_path):
     out = dict(lives=0, state="out")
     recs = (quiet(1, 10) + [dec(11, p1=cmd(state="dying"))] + quiet(12, 80, p2=cmd(**out))  # P2 is out from 12, then takes one of P1's lives
-            + [dec(81, p1=cmd(lives=1), p2=cmd(lives=1))] + quiet(82, 90, p1=cmd(lives=1), p2=cmd(lives=1)))
+            + [dec(81, p1=cmd(lives=1), p2=cmd(lives=0, state="respawning"))] + quiet(82, 90, p1=cmd(lives=1), p2=cmd(lives=0)))
     ms = find_moments(tape(tmp_path, recs))
     types = [m["type"] for m in ms]
     assert "life_stolen" in types and types.index("life_stolen") < types.index("death")

@@ -192,13 +192,14 @@ def test_game_started_builds_a_model_for_the_run(tmp_path):
         p.close()
 
 
-def test_the_left_panel_is_each_run_s_p1_as_the_seats_swap(tmp_path):
+def test_the_left_panel_is_each_run_s_p1_as_the_seats_swap(tmp_path, monkeypatch):
     import dataclasses
 
     from referee.config import load_config
     from referee.run import RunResult
     from referee.series import series_state
 
+    monkeypatch.setattr("referee.series._user_uid", lambda user: 5011 if user == "contraclaude" else 5012)
     cfg = load_config()
     players = {k: dataclasses.replace(p, dir=cfg.root / "players" / k, run_as=f"contra{k}") for k, p in cfg.players.items()}
     s = series_state(dataclasses.replace(cfg, players=players), "players/claude", "players/chatgpt")

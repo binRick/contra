@@ -18,6 +18,11 @@ Fixtures (frame counts are from the start state):
   invincibility timers ($AE, $AF) are written to 127 every frame, so enemies cannot kill either commando
   (pits still can; the route avoids them): the positions, scroll, score and lives are real play, the
   invincibility is not. The timers count down normally from the moment the fixture is saved.
+
+- "pre_barrier_pickup": the Stage 1 route just before a real pickup, with its kind changed from R to B.
+- "stage3_start": normal level loading redirected to Stage 3 at the Stage 1 transition boundary.
+- "pre_stage8_clear": normal loading redirected to Stage 8, then RAM-assisted protection, spread and positions
+  until one frame before the actual final-boss clear. These fixtures test ROM transitions, not player skill.
 """
 import hashlib
 import inspect
@@ -75,17 +80,86 @@ def _pre_stage1_clear(emu: Emulator) -> None:
         emu.step(p1, p2)
 
 
+BARRIER_PICKUP_FRAME = 2847
+BARRIER_SLOT = 15
+
+
+def _pre_barrier_pickup(emu: Emulator) -> None:
+    # Follow the existing assisted route to just before its real R pickup. Change only
+    # that pickup's low-three-bit kind from R (0) to B (5), and clear respawn protection.
+    for p1, p2 in _route_frames(STAGE1_ROUTE)[:BARRIER_PICKUP_FRAME - 1]:
+        for a in INVINCIBLE:
+            emu.poke_ram(a, 127)
+        emu.step(p1, p2)
+    for a in INVINCIBLE:
+        emu.poke_ram(a, 0)
+    address = 0x5A8 + BARRIER_SLOT
+    assert emu.ram()[address] & 7 == 0
+    emu.poke_ram(address, (emu.ram()[address] & 0xF8) | 5)
+
+
+def _load_stage(emu: Emulator, stage: int) -> None:
+    _pre_stage1_clear(emu)
+    for i in range(1600):
+        pad = (["up", "right"] + (["fire"] if i % 8 < 4 else [])) if i < 320 else []
+        emu.step(pad, pad)
+        ram = emu.ram()
+        if ram[0x30] == 1 and ram[0x2C] in (0, 1):
+            emu.poke_ram(0x30, stage - 1)  # substitute the test stage at the ordinary load boundary
+            break
+    else:
+        raise AssertionError("did not reach level-load boundary")
+    for _ in range(1200):
+        if emu.ram()[0x2C] == 4:
+            return
+        emu.step([], [])
+    raise AssertionError(f"Stage {stage} did not enter play")
+
+
+def _stage3_start(emu: Emulator) -> None:
+    _load_stage(emu, 3)
+
+
+def _pre_stage8_clear(emu: Emulator) -> None:
+    _load_stage(emu, 8)
+    # Assisted fixture only: ignore enemies, use spread, and move across Stage 8 to its boss.
+    # Stop just before the actual projectile hit that changes level_routine to boss_destroyed.
+    for i in range(10500):
+        ram = emu.ram()
+        if ram[0x2C] == 4:
+            for a in (0xAE, 0xAF):
+                emu.poke_ram(a, 127)
+            for a in (0xAA, 0xAB):
+                emu.poke_ram(a, 0x13)
+            for a in (0x32, 0x33):
+                emu.poke_ram(a, 5)
+            for a in (0x334, 0x335):
+                emu.poke_ram(a, 177 if i < 5500 else 40 + 20 * (i // 222 % 7))
+            for a in (0x31A, 0x31B):
+                emu.poke_ram(a, 35 + (i // 13 % 30) * 5)
+        previous = emu.save_state()
+        pad = ["right"] + (["fire"] if i % 6 < 3 else [])
+        emu.step(pad, pad)
+        if emu.ram()[0x2C] == 8:
+            emu.load_state(previous)
+            return
+    raise AssertionError("Stage 8 boss did not clear")
+
+
 P2_ABOUT_TO_DIE_SCRIPT = "200:-|right"
 BOTH_LAST_LIFE_SCRIPT = ";".join(GAME_OVER_SCRIPT.split(";")[:640])
 
 # name -> (recipe, builder). The recipe is every input the builder replays, so editing it changes the cache key.
 FIXTURES: dict[str, tuple[str, Callable[[Emulator], None]]] = {
+    "pre_barrier_pickup": (repr((STAGE1_ROUTE, BARRIER_PICKUP_FRAME, BARRIER_SLOT)), _pre_barrier_pickup),
+    "pre_stage8_clear": (repr(STAGE1_ROUTE), _pre_stage8_clear),
+    "stage3_start": (repr(STAGE1_ROUTE), _stage3_start),
     "p2_about_to_die": (P2_ABOUT_TO_DIE_SCRIPT, _scripted(P2_ABOUT_TO_DIE_SCRIPT)),
     "both_last_life": (BOTH_LAST_LIFE_SCRIPT, _scripted(BOTH_LAST_LIFE_SCRIPT)),
     "pre_stage1_clear": (repr((STAGE1_ROUTE, ROUTE_ACTIONS, SEGMENT, INVINCIBLE)), _pre_stage1_clear),
 }
 # Builder code is part of the key too (segment timing, poke values live in it).
-_BUILDER_CODE = inspect.getsource(_route_frames) + inspect.getsource(_scripted) + inspect.getsource(_pre_stage1_clear)
+_BUILDER_CODE = inspect.getsource(_route_frames) + inspect.getsource(_scripted) + inspect.getsource(_pre_stage1_clear) + inspect.getsource(_pre_barrier_pickup) + inspect.getsource(_load_stage) + inspect.getsource(_stage3_start) + inspect.getsource(_pre_stage8_clear)
 
 
 def fixture_key(name: str) -> str:

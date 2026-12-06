@@ -4,8 +4,8 @@ Everything is read from the tape's effective (non-voided) records. Players are k
 (meta.json seats), never by P1/P2, so a series that swaps seats still adds up per AI. Facts in a decision record are
 the ones the players saw when asked, i.e. the state at the start of the decision.
 
-Events between two decisions (a death, a kill, a pickup, a stolen life) are counted at the later decision and land in
-that decision's stage, so the per-stage counts add up to the run's. A death (died()) is a commando going from alive to
+Events within a decision block use its post-block facts, including the final shortened block. Older tapes
+without post-block facts count transitions at the later decision. Events land in the decision's stage. A death (died()) is a commando going from alive to
 dying, respawning or out. "down" counts the pause records naming the AI's seat (a player down after too many failed
 answers in a row, or lost); they are read from the raw tape, since a resume voids them. Continues are not applicable:
 a run ends at its first game over, so no run ever uses one.
@@ -65,10 +65,13 @@ def scored(prev: dict, cur: dict) -> bool:
 
 
 def stole(decisions: list[dict], i: int, me: str, you: str) -> bool:
-    """At decisions[i], commando me ("p1"/"p2") gained a life while you lost one, then or by the next decision."""
+    """An out commando rejoined while the partner spent a spare, then or by the next decision.
+
+    The stolen life becomes the current life: the recipient's spare counter stays zero.
+    """
     pc, po = decisions[i - 1]["facts"][me], decisions[i - 1]["facts"][you]
     c, o = decisions[i]["facts"][me], decisions[i]["facts"][you]
-    if c["lives"] <= pc["lives"]:
+    if pc["state"] != "out" or c["state"] == "out":
         return False
     nxt = decisions[i + 1]["facts"][you]["lives"] if i + 1 < len(decisions) else o["lives"]
     return o["lives"] < po["lives"] or nxt < o["lives"]
@@ -126,16 +129,25 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
         r = decisions[i]
         f = r["facts"]
         c, o, stage = f[me], f[you], r["stage"]
+        transitions = []
         if prev is not None:
-            pc = prev["facts"][me]
-            if died(pc, c):
+            before = prev.get("facts_after", prev["facts"])[me]
+            transitions.append((before, c))
+            if "facts_after" not in prev:
+                stolen += stole(decisions, i, me, you)
+        after = r.get("facts_after")
+        if after is not None:
+            transitions.append((c, after[me]))
+            stolen += stole([{"facts": f}, {"facts": after}], 1, me, you)
+        for before, after_commando in transitions:
+            if died(before, after_commando):
                 deaths.append({"decision": r["decision"], "stage": stage, "scroll": f["scroll"]})
-            if scored(pc, c):
+            if scored(before, after_commando):
                 kills += 1
-            stolen += stole(decisions, i, me, you)
-            if c["weapon"] != pc["weapon"] and c["weapon"] != "normal":
+            if after_commando["weapon"] != before["weapon"] and after_commando["weapon"] != "normal":
                 pickups += 1
-        weapons[c["weapon"]] = round(weapons.get(c["weapon"], 0) + fpd / fps, 3)
+        played = len(r["frame_hashes"]) if "frame_hashes" in r else fpd
+        weapons[c["weapon"]] = round(weapons.get(c["weapon"], 0) + played / fps, 3)
         if f["phase"] == "playing":
             playing += 1
             lead += ahead(c, o, stage)
@@ -173,11 +185,11 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
         prev = r
     if final and outcome == "game_over" and hi > lo:
         last = decisions[hi - 1]
-        if last["facts"][me]["state"] == "alive" and last["facts"][me]["lives"] == 0:
+        if "facts_after" not in last and last["facts"][me]["state"] == "alive" and last["facts"][me]["lives"] == 0:
             # the killing blow lands during the last decision, after the facts it recorded
             deaths.append({"decision": last["decision"], "stage": last["stage"], "scroll": last["facts"]["scroll"]})
     return {
-        "deaths": deaths, "score": decisions[hi - 1]["facts"][me]["score"] if hi > lo else 0, "kills_est": kills,
+        "deaths": deaths, "score": decisions[hi - 1].get("facts_after", decisions[hi - 1]["facts"])[me]["score"] if hi > lo else 0, "kills_est": kills,
         "lives_stolen": stolen, "weapons": weapons, "pickups": pickups,
         "lead_share": round(lead / playing, 4) if playing else None, "think": _think(think),
         "think_under_pressure": {"median": _median(pressure)}, "think_quiet": {"median": _median(quiet)},

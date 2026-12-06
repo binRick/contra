@@ -606,3 +606,33 @@ async def test_a_local_player_notes_its_group_while_it_runs(cfg, tmp_path):
     finally:
         await p.stop()
     assert not pid_file.exists()
+
+
+async def test_blocked_decide_delivery_is_down_not_late(start, monkeypatch):
+    p = await start('dummy:idle')
+
+    async def blocked(_message):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(p, '_write', blocked)
+    a = await p.ask(decide(1), .05)
+    assert a.status == 'down' and a.error == 'stdin_closed'
+
+
+async def test_exit_waits_for_an_already_received_line(start, monkeypatch):
+    p = await start(py('pass'))
+    gate = asyncio.Event()
+
+    async def caught_up(_until):
+        await gate.wait()
+
+    monkeypatch.setattr(p, '_reader_caught_up', caught_up)
+    ask = asyncio.create_task(p.ask(decide(1), 2))
+    await asyncio.sleep(.02)
+    received = time.monotonic()
+    p._down('exit:0')
+    message = {'decision': 1, 'frames': [[]] * 12, 'why': 'Wait.'}
+    p._on_line(json.dumps(message), message, None, 1, received)
+    gate.set()
+    a = await ask
+    assert a.status == 'ok' and a.received == received and p.down_at >= received

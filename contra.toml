@@ -25,14 +25,14 @@ shots = "/Users/Shared/contra-shots"  # players' screenshots: <shots>/<match>/<g
 ai = "CLAUDE"
 model = "claude-opus-5-5"
 effort = "low"
-dir = "/Users/mkclaude/workspace/contra/players/claude"  # the approved finals entrant (P1 in set 1, P2 in set 2)
+dir = "/Users/mkclaude/workspace/contra/players/claude"  # approved series entrant (P1 in run 1, P2 in run 2)
 run_as = "mkclaude"
 
 [players.chatgpt]
 ai = "CHATGPT"
 model = "gpt-6.2-astra"
 effort = "low"
-dir = "/Users/mkchatgpt/workspace/contra/players/chatgpt"  # the approved finals entrant (P2 in set 1, P1 in set 2)
+dir = "/Users/mkchatgpt/workspace/contra/players/chatgpt"  # approved series entrant (P2 in run 1, P1 in run 2)
 run_as = "mkchatgpt"
 
 [screen]

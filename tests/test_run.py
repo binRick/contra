@@ -362,6 +362,8 @@ async def test_resume_first_kills_a_player_left_by_the_crashed_attempt(emu, cfg,
 
 
 async def test_a_run_as_seat_is_cleared_before_any_player_starts(emu, cfg, tmp_path, monkeypatch):
+    from referee import series as series_mod
+    monkeypatch.setattr(series_mod, "verify_player_shot", lambda cfg, path: None)
     seen = []
 
     async def fake_clear(label, *, run_as=None, pid_file=None):

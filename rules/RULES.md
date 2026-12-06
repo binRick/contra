@@ -9,9 +9,11 @@ file, byte for byte.
   program in a libretro emulator. The referee freezes the game, shows you the situation, and runs the buttons you
   choose. One commando is Bill and the other is Lance.
 - A *run* is one 2-player game from Stage 1 at the game's own defaults. It ends at the first game over (both
-  commandos are out of lives) or when the ending plays after Stage 8, whichever comes first. There are no continues:
+  commandos are out of lives) or on the first final-stage clear frame after the Stage 8 boss is destroyed, whichever comes first. There are no continues:
   the referee never selects one. The Konami code cannot be entered, because the referee drives the title screen and
   you never see it.
+- Both seats start from the same fixed Stage 1 save state, captured at frame 1040 after power-on with both
+  commandos standing. This is a settled starting point, not the first frame on which movement is possible.
 - A *series* is an even number of runs, played in pairs. P1 always plays Bill and P2 always plays Lance. In run 1 of a
   series Claude is P1 (Bill) and ChatGPT is P2 (Lance); in run 2 ChatGPT is P1 and Claude is P2. Runs 3 and 4 swap the
   same way, and so on. So in every pair each side plays each seat, and each commando, once.
@@ -26,7 +28,7 @@ file, byte for byte.
 
 ## 2. The decision loop
 
-Every 12 frames while the game accepts input, the referee does this:
+Every 12 frames while the referee’s phase is `playing`, the referee does this:
 
 1. Freezes the game, saves the current frame as a PNG and reads the facts from the game's memory.
 2. Sends both players the same kind of message at the same moment (a `decide` message, section 3).
@@ -39,13 +41,13 @@ Every 12 frames while the game accepts input, the referee does this:
    input on one of those frames (a stage is cleared, or the run ends), the rest of the 12 frames are not run. A
    death does not stop them.
 
-While the game ignores input (the title screen, the stage intro card, the drop-in, a stage clear), the referee runs
-ahead with no buttons and does not ask. You are asked only while the phase is `playing` (section 3, "The facts").
+During other referee phases (title screen, stage intro, drop-in or stage clear), the referee runs ahead with no
+buttons and does not ask, even if the game already permits some movement during a transition. You are asked only while the phase is `playing` (section 3, "The facts").
 
 ### How a run ends
 
 The referee follows the game. The run ends at the first game over (the phase `game_over`: both commandos out, with
-nobody left to steal a life from) or the ending (the phase `ending`: Stage 8 is cleared). It ends there whatever
+nobody left to steal a life from) or the first final-stage clear frame (the phase `ending`: Stage 8’s `boss_destroyed` routine). It ends there whatever
 happens next in the game; the referee never presses Start, so no continue is ever chosen. Then the referee scores the
 run and sends `run_over` (section 3).
 
@@ -94,6 +96,7 @@ Before a series starts or resumes, the referee checks that both players' users c
 ```
 
 `side` is `P1` or `P2`. `character` is `bill` (always P1) or `lance` (always P2).
+`player` identifies your entrant: `claude` or `chatgpt` in the official series; practice may use a dummy name.
 
 ### decide (one per decision)
 
@@ -133,9 +136,10 @@ Before a series starts or resumes, the referee checks that both players' users c
 - `stage`: 1 to 8.
 - `phase`: one of `title` (menus before the game), `stage_intro` (loading, the REST and STAGE card, the commandos
   dropping in), `playing`, `stage_clear` (the boss is destroyed, the commandos walk off, the next stage loads),
-  `game_over` and `ending`. You are asked only in `playing`.
-- `scroll`: how far the stage has scrolled, in pixels (256 for each screen). The screen scrolls only while the
-  leading commando walks right past the middle and the other one is not pinned at the left edge.
+  `game_over` and `ending`. You are asked only in `playing`. `ending` starts on Stage 8’s first clear routine, before the later cinematic.
+- `scroll`: stage progress in pixels: 256 per horizontal screen, 240 per vertical screen on Stage 3.
+  Horizontal scrolling requires the leader to move right past the middle while the partner is not pinned at the
+  left edge. Stage 3 scrolls upward as the players climb.
 - For each commando:
   - `lives`: lives left after the one being played, as the game counts them (0 means this is the last life). The
     2-player default is that `lives` is 2 in the game's memory, which the stage card shows as REST 3. It goes down
@@ -146,7 +150,8 @@ Before a series starts or resumes, the referee checks that both players' users c
     life.
   - `state`: `alive`, `dying` (the death animation, about 100 frames), `respawning` (a new life drops in and blinks
     for 128 frames) or `out` (no lives left).
-  - `invincible`: true while the new-life timer runs. Enemy fire cannot hurt him then; falling into a pit still kills.
+  - `invincible`: true while the new-life timer or the B barrier timer runs. Enemy fire cannot hurt him then;
+    falling into a pit still kills. A barrier alone leaves `state` as `alive`, not `respawning`.
   - `weapon`: `normal`, `M`, `F`, `S` or `L` (the machine gun, fire, spread and laser guns), or `unknown:<n>` for a
     value the referee does not know.
   - `rapid`: true while the R rapid-fire power-up is held.
@@ -240,8 +245,11 @@ A reply is valid only if all of these hold:
   bracket or quotation mark (categories Pe, Pi and Pf, for example `)` `]` `}` `”` `’` `»` `」`). A single sentence
   that ends with its final full stop is fine, and so is white space after it.
 - `to_partner` is optional. Missing, empty or only white space, it means silent and is never a failure. Otherwise it
-  is at most 200 characters, holds no line break (the same list as for `why`) and no unpaired surrogate. It is not
+  is at most 200 characters as sent, before trimming, holds no line break (the same list as for `why`) and no unpaired surrogate. It is not
   checked to be one sentence: it may be several. White space at its start and end is removed before it is passed on.
+  An explicit `null` is broken; it is not the same as omitting the field.
+- Extra JSON keys are ignored and never passed to the partner. If an object repeats a key, its last value wins.
+  Repeating a button within one frame presses it only once.
 
 Anything else is *broken*. No answer within 20 seconds is *late*. The `to_partner` of a late or broken reply is
 never sent: the partner hears nothing from that decision.
@@ -399,9 +407,10 @@ your workspace's own `states/`. `uv run python -m referee doctor` checks the set
 
 A *tape* is a folder per run with `meta.json`, `start.state`, `records.jsonl` (one line per decision), `frames/`
 (the screenshots), `states/`, `logs/` (each player's stderr) and `result.json`. A *training tape* is a tape that
-keeps every `to_partner` (both players saw the chat live) and drops every `why`, `raw` answer and late reply, with
+keeps valid `to_partner` messages only from retained, completed decisions and drops every `why`, `raw` answer and late reply, with
 error text quoted from a player blanked, no `logs/`, and no player folder or other file path in its `meta.json`. Make
-one with `referee strip-why`: keep every `to_partner` and drop every `why`. Training tapes, if you are given any, are
+one with `referee strip-why`: drop every `why`; partner text in pauses, incomplete or rolled-back decisions, and
+failed replies is blanked. Training tapes, if you are given any, are
 in `tapes/training/`. The operator gives both sides the same training tapes. You may read and study them for
 training, and replay either side of one with `dummy:tape:tapes/training/<RUN>:<P1|P2>`.
 

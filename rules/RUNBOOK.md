@@ -87,7 +87,19 @@ builds each workspace with `referee workspace`, points its `contra.toml` at the 
 `workspace/contra/players/chatgpt`). An existing workspace is left alone. It ends with checks (isolation, read-only
 assets, `referee doctor` and one dummy practice run as each user) and must print `ALL CHECKS PASSED`.
 Each workspace gets identical `rules/RULES.md`, `referee/`, `replay/`, `screen/`, `scripts/`, its own `players/<side>/`, a
-`contra.toml` and a rendered `BRIEF.md`. The script has not been run for Contra yet; fix it here when it is.
+`contra.toml` and a rendered `BRIEF.md`. Setup checks passed on 2026-12-06 (see `docs/journal/2026-12-06-workspace-setup.md`).
+
+## Verify the workspace revision before player builds and training
+
+After rules or runtime fixes, rerun setup to refresh operator-managed files while preserving `players/`, tapes and
+local states. Before either model reads its brief, and before practice or the series, run both checks from the
+operator checkout. Both must print `REVISION MATCH`; a stale or altered rules, brief, config or runtime file blocks
+the next step until refreshed. The expected hashes come from this checkout, not from either player.
+
+```
+uv run python scripts/check-workspace-revision.py --side claude
+uv run python scripts/check-workspace-revision.py --side chatgpt
+```
 
 ## 3. Player builds (user says go)
 
@@ -185,7 +197,7 @@ chmod -R a+rX,go-w /Users/Shared/contra-training
 for U in mkclaude mkchatgpt; do sudo -u $U -H bash -c 'mkdir -p ~/workspace/contra/tapes/training && cp -R /Users/Shared/contra-training/. ~/workspace/contra/tapes/training/'; done
 ```
 
-A training tape keeps the frames, states, buttons and every `to_partner`, and drops every `why`, `raw` answer, late
+A training tape keeps the frames, states, buttons and valid `to_partner` from retained, completed decisions, and drops every `why`, `raw` answer, late
 reply, error text a player wrote, the `logs/` folder, and every player folder or other path from `meta.json`. RULES.md
 section 8 lets both sides read them and replay them with `dummy:tape`.
 

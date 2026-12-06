@@ -2,6 +2,7 @@
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -30,13 +31,16 @@ def render_brief(side: Side, repo: Path | None = None) -> str:
     return text
 
 
-def _workspace_toml(repo: Path) -> str:
+def _workspace_toml(repo: Path, assets: Path | None = None) -> str:
     """The repo's contra.toml for a workspace: the ROM, core and official start states as absolute paths (read only;
     the workspace has none of them), the workspace's own states/ for `referee boot`, screenshots beside each
     practice tape, and each player folder inside the workspace with no run_as."""
     cfg = load_config(repo / "contra.toml")
     absolute = {"rom": cfg.rom_path, "core": cfg.core_path}
     dirs = {"states": "states", "start_states": str(cfg.start_states), "shots": ""}
+    if assets is not None:
+        absolute = {"rom": assets / "Contra.zip", "core": assets / "fceumm_libretro.dylib"}
+        dirs["start_states"] = str(assets / "states")
     out, section = [], ""
     for line in (repo / "contra.toml").read_text().splitlines():
         m = re.match(r"\s*\[([^\]]+)\]", line)
@@ -86,3 +90,26 @@ def make_workspace(repo: Path, side: Side, dest: Path, training_tapes: list[Path
     add_training_tapes(dest, training_tapes)
     subprocess.run(["git", "init", "-q"], cwd=dest, check=True)
     return dest
+
+
+def refresh_workspace(repo: Path, side: Side, dest: Path, assets: Path | None = None) -> None:
+    """Refresh only operator-managed files, preserving players/, tapes/, states/, .git and the environment."""
+    repo, dest = Path(repo), Path(dest)
+    if dest.is_symlink() or not (dest / "players" / side).is_dir():
+        raise ValueError(f"{dest} is not a real {side} workspace")
+    managed = (*COPY_DIRS, "rules", *COPY_FILES, "BRIEF.md", "contra.toml")
+    if any((dest / name).is_symlink() for name in managed):
+        raise ValueError("refusing symlinks in managed workspace files")
+    with tempfile.TemporaryDirectory(prefix="contra-refresh-") as tmp:
+        template = make_workspace(repo, side, Path(tmp) / "ws")
+        (template / "contra.toml").write_text(_workspace_toml(repo, assets))
+        for name in managed:
+            source, target = template / name, dest / name
+            if target.is_dir():
+                shutil.rmtree(target)
+            elif target.exists():
+                target.unlink()
+            if source.is_dir():
+                shutil.copytree(source, target, ignore=_JUNK)
+            elif source.is_file():
+                shutil.copy2(source, target)

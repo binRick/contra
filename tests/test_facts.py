@@ -53,6 +53,7 @@ def test_weapons(code, name):
         ({"p1_state": STATE["dead"]}, "dying", True),
         ({"p1_state": STATE["dropping"], "p1_x": 0, "p1_y": 0}, "respawning", False),
         ({"p1_state": STATE["alive"], "p1_invincible": 127}, "respawning", True),
+        ({"p1_state": STATE["alive"], "p1_barrier": 128}, "alive", True),
         ({"p1_state": STATE["dropping"], "p1_lives": 0, "p1_game_over": 1, "p1_x": 0, "p1_y": 0}, "out", False),
         ({"p1_state": STATE["dropping"], "p1_lives": 0, "p1_game_over": 1, "p1_x": 20, "p1_y": 30}, "out", False),
     ],
@@ -61,6 +62,18 @@ def test_commando_state(values, state, on_screen):
     p1 = read_facts(ram_with(**{"p1_x": 40, "p1_y": 100, **values})).p1
     assert p1.state == state
     assert (p1.x is not None, p1.y is not None) == (on_screen, on_screen)
+
+
+def test_barrier_protects_both_seats_without_marking_a_respawn():
+    f = read_facts(ram_with(p1_barrier=128, p2_barrier=1))
+    assert f.p1.invincible and f.p2.invincible
+    assert f.p1.state == f.p2.state == "alive"
+
+
+def test_vertical_scroll_has_240_pixel_screens():
+    before = read_facts(ram_with(stage=2, scroll_screen=0, scroll=239))
+    after = read_facts(ram_with(stage=2, scroll_screen=1, scroll=3))
+    assert (before.scroll, after.scroll) == (239, 243)
 
 
 @pytest.mark.parametrize(

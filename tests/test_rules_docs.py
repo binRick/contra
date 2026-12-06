@@ -190,7 +190,8 @@ def test_rules_publish_the_talking_rules():
               "`records.jsonl`", "`logs/`"]:
         assert s in section7, s
     section8 = " ".join(RULES.split("## 8.")[1].split("## 9.")[0].split())
-    assert "keep every `to_partner` and drop every `why`" in section8
+    assert "valid `to_partner` messages only from retained, completed decisions" in section8
+    assert "partner text in pauses, incomplete or rolled-back decisions" in section8
     assert "python -m referee practice --p1 <PLAYER> --p2 <PLAYER> [--runs N] [--screen] [--port N] [--out DIR]" in section8
 
 

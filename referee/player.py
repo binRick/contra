@@ -42,7 +42,6 @@ WRITE_TIMEOUT_S = 5.0  # a notify() that can't get into the pipe in this time is
 STOP_WAIT_S = 2.0  # stop(): grace after bye, then after SIGTERM to the group, before SIGKILL
 EXIT_POLL_S = 0.05  # how often the player's exit status is checked
 PIPE_WAIT_S = 2.0  # stop(): how long the pipe readers get to finish once the group is dead
-READER_SYNC_MAX_S = 5.0  # longest wait at a deadline for the reader thread to finish lines received in time
 REASON_SETTLE_S = 0.3  # a down answer waits this long for an exit code to name the reason (it is down already)
 CLEANUP_TIMEOUT_S = 10.0
 SELECT_S = 0.2
@@ -430,6 +429,7 @@ class PlayerProcess:
 
     async def ask(self, message: dict, timeout_s: float) -> Answer:
         """Send a decide message and wait up to timeout_s, from dispatch to the complete reply line, for the reply."""
+        payload = (json.dumps(message) + "\n").encode()  # prepare before starting this seat's clock
         t0 = time.monotonic()
         if not self.alive:
             return self._answer("down", None, None, self.exit_reason or "not_running", 0.0, t0, None)
@@ -439,15 +439,21 @@ class PlayerProcess:
         self._dispatched, self._current, self._pending = dispatched, decision, pending
         deadline = self._deadline = dispatched + timeout_s  # the loop's clock is time.monotonic()
         got = None
+        delivered = False
         try:
             async with asyncio.timeout_at(deadline):
-                await self._write(message)
+                await self._write(payload)
+                delivered = True
                 got = await asyncio.shield(pending)
         except TimeoutError:
-            await self._reader_caught_up(deadline)
-            self._drain()  # lines the reader thread has already received count by their receipt time
-            if pending.done() and not pending.cancelled():
-                got = pending.result()
+            if not delivered:
+                self._down("stdin_closed")
+                got = _EXITED  # failure to deliver a question is down, never an unanswered question
+            else:
+                await self._reader_caught_up(deadline)
+                self._drain()  # receipt time, not the time the loop got to parse the answer
+                if pending.done() and not pending.cancelled():
+                    got = pending.result()
         except OSError:  # the decide message could not be written: down, like a closed stdout
             if self._proc.returncode is None and not self._eof:
                 self._down("stdin_closed")
@@ -471,8 +477,7 @@ class PlayerProcess:
     async def _reader_caught_up(self, deadline: float) -> None:
         """At the deadline: wait until the reader thread has handed over every line it received by the deadline (it
         stamps a chunk on receipt and parses it after), so an answer whose LF came in time is never judged late."""
-        give_up = time.monotonic() + READER_SYNC_MAX_S
-        while time.monotonic() < give_up:
+        while True:
             with self._inbox_lock:
                 since = self._reading_since
             if since is None or since > deadline:
@@ -562,8 +567,9 @@ class PlayerProcess:
         discarded, self._discarded = self._discarded, []
         return Answer(status, reply, raw, error, seconds, discarded, dispatched, received)
 
-    async def _write(self, message: dict) -> None:
-        self._proc.stdin.write((json.dumps(message) + "\n").encode())
+    async def _write(self, message: dict | bytes) -> None:
+        payload = message if isinstance(message, bytes) else (json.dumps(message) + "\n").encode()
+        self._proc.stdin.write(payload)
         await self._proc.stdin.drain()
 
     async def _send(self, message: dict) -> bool:
@@ -719,7 +725,15 @@ class PlayerProcess:
         if self._exit_reason is None:
             self._exit_reason = reason
             self._note(f"player down: {reason}")
-        self._resolve(_EXITED)
+        if self._pending is not None and not self._pending.done():
+            self._tasks.append(asyncio.create_task(self._settle_exit(self._pending, self.down_at)))
+
+    async def _settle_exit(self, pending: asyncio.Future, at: float) -> None:
+        """An exit cannot erase a complete line received before it but still being classified."""
+        await self._reader_caught_up(at)
+        self._drain()
+        if self._pending is pending:
+            self._resolve(_EXITED)
 
     def _signal_group(self, sig: int) -> None:
         try:
