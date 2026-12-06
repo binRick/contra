@@ -3,7 +3,8 @@
     state = fixture_state(cfg, emu, "pre_stage1_clear")
 
 Each fixture is generated once from states/start-coop.state and cached as
-states/fixtures/<name>-<start sha1[:8]>.state (gitignored), so a new start state regenerates it.
+states/fixtures/<name>-<start sha1[:8]>-<definition hash>.state (gitignored): a new start state, or an edit to
+the fixture's script/route or builder code, gives a new file name and so regenerates it.
 fixture_state leaves the emulator wherever generation left it; load the returned state yourself.
 
 Fixtures (frame counts are from the start state):
@@ -19,6 +20,7 @@ Fixtures (frame counts are from the start state):
   invincibility is not. The timers count down normally from the moment the fixture is saved.
 """
 import hashlib
+import inspect
 from collections.abc import Callable
 from pathlib import Path
 
@@ -73,11 +75,23 @@ def _pre_stage1_clear(emu: Emulator) -> None:
         emu.step(p1, p2)
 
 
-FIXTURES: dict[str, Callable[[Emulator], None]] = {
-    "p2_about_to_die": _scripted("200:-|right"),
-    "both_last_life": _scripted(";".join(GAME_OVER_SCRIPT.split(";")[:640])),
-    "pre_stage1_clear": _pre_stage1_clear,
+P2_ABOUT_TO_DIE_SCRIPT = "200:-|right"
+BOTH_LAST_LIFE_SCRIPT = ";".join(GAME_OVER_SCRIPT.split(";")[:640])
+
+# name -> (recipe, builder). The recipe is every input the builder replays, so editing it changes the cache key.
+FIXTURES: dict[str, tuple[str, Callable[[Emulator], None]]] = {
+    "p2_about_to_die": (P2_ABOUT_TO_DIE_SCRIPT, _scripted(P2_ABOUT_TO_DIE_SCRIPT)),
+    "both_last_life": (BOTH_LAST_LIFE_SCRIPT, _scripted(BOTH_LAST_LIFE_SCRIPT)),
+    "pre_stage1_clear": (repr((STAGE1_ROUTE, ROUTE_ACTIONS, SEGMENT, INVINCIBLE)), _pre_stage1_clear),
 }
+# Builder code is part of the key too (segment timing, poke values live in it).
+_BUILDER_CODE = inspect.getsource(_route_frames) + inspect.getsource(_scripted) + inspect.getsource(_pre_stage1_clear)
+
+
+def fixture_key(name: str) -> str:
+    """Hash of the fixture's definition: its recipe text and the builder code."""
+    recipe, _ = FIXTURES[name]
+    return hashlib.sha1(f"{recipe}\n{_BUILDER_CODE}".encode()).hexdigest()[:8]
 
 
 def start_state(cfg: Config) -> bytes:
@@ -88,7 +102,7 @@ def start_state(cfg: Config) -> bytes:
 
 
 def fixture_path(cfg: Config, name: str, start: bytes) -> Path:
-    return cfg.states_dir / "fixtures" / f"{name}-{hashlib.sha1(start).hexdigest()[:8]}.state"
+    return cfg.states_dir / "fixtures" / f"{name}-{hashlib.sha1(start).hexdigest()[:8]}-{fixture_key(name)}.state"
 
 
 def fixture_state(cfg: Config, emu: Emulator, name: str) -> bytes:
@@ -99,7 +113,7 @@ def fixture_state(cfg: Config, emu: Emulator, name: str) -> bytes:
     path = fixture_path(cfg, name, start)
     if not path.exists():
         emu.load_state(start)
-        FIXTURES[name](emu)
+        FIXTURES[name][1](emu)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(emu.save_state())
     return path.read_bytes()

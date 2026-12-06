@@ -35,7 +35,6 @@ def test_p2_walks_into_first_enemy_and_dies(emu, cfg):
     p2 = [f.p2.state for f in states]
     first_dying = p2.index("dying")
     assert "respawning" in p2[first_dying:]
-    assert p2.index("respawning", first_dying) > first_dying
     assert states[0].p2.lives == 2 and states[-1].p2.lives == 1
     assert states[-1].p1.lives == 2
 

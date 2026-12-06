@@ -14,11 +14,12 @@ from referee.config import Config
 from referee.emulator import Emulator
 from referee.facts import Facts, Phase, accepts_input, read_facts
 
-ROUNDS_TO_WIN_GAME = 2  # MK rounds, until Task 6 ports the game loop to Contra
 from referee.player import (Answer, PlayerDown, PlayerProcess, clear_stale, player_command, player_run_as,
                             run_as_cleanup)
 from referee.screen_state import tape_real_time_ms
 from referee.tape import TapeReader, TapeWriter, shots_dir
+
+ROUNDS_TO_WIN_GAME = 2  # MK rounds, until Task 6 ports the game loop to Contra
 
 SIDES = ("P1", "P2")
 MAX_SKIP_FRAMES = 600  # most frames in one skip record
