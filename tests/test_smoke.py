@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-pytestmark = [pytest.mark.rom, pytest.mark.video]
+pytestmark = [pytest.mark.rom, pytest.mark.video, pytest.mark.slow]
 
 
 TIMEOUT_S = 900  # a hang fails instead of stalling the suite

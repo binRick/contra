@@ -146,7 +146,8 @@ All commands run from the repo root as `uv run python -m ...`.
 
 ### Tests
 
-`uv run pytest -v` and `node --test screen/tests`. Markers: `rom` (needs ROM and core) and `video` (needs Chrome and
+`uv run pytest -v` and `node --test screen/tests`. The default run leaves out the `slow` (end to end) and `video`
+tests; `uv run pytest -m ""` runs the full suite. Markers: `slow`, `rom` (needs ROM and core) and `video` (needs Chrome and
 ffmpeg); tests skip when the needs are missing. `tests/test_smoke.py` runs a dummy practice run, verifies it and
 renders a clip. `tests/test_rules_docs.py` checks that every example message in the rulebook is accepted by the real
 code and that its numbers match `contra.toml`.

@@ -20,7 +20,9 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+addopts = '-m "not slow and not video"'  # the full suite: uv run pytest -m ""
 markers = [
+  "slow: end-to-end runs of minutes (excluded by default; run with -m \"\")",
   "rom: needs the ROM and the libretro core (skipped if either is missing)",
   "video: needs Chrome and ffmpeg (skipped if either is missing)",
 ]

@@ -42,6 +42,9 @@ Two more things to know before the first run:
 
 ## 0. Preflight (user says go)
 
+`uv run pytest -q` leaves out the slow and video tests; before a stage, run the full suite with
+`uv run pytest -q -m ""` (it needs the ROM, the core, Chrome and ffmpeg).
+
 Check the accounts first (above). Both logins must offer both models. This makes one tiny model call each.
 
 ```
