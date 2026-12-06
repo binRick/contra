@@ -1,4 +1,5 @@
 """replay.cards: the card states drawn between game frames."""
+from referee.screen_state import TAGLINE
 from replay.video import video_chat
 from replay.cards import caption_card, end_card, stage_clear_card, title_card
 
@@ -20,7 +21,7 @@ REPORT = {"outcome": "game_over", "stage_reached": 1,
 
 def test_title_card():
     c = title_card(META)
-    assert c["kind"] == "title" and c["tagline"] == "they can talk to each other"
+    assert c["kind"] == "title" and c["tagline"] == "Every button pressed by an AI · they can talk to each other"
     assert [p["ai"] for p in c["players"]] == ["claude", "chatgpt"]
     assert c["players"][0]["color"] == "#4ea8ff" and c["players"][1]["color"] == "#ff5a5a"
     assert c["players"][0]["model"] == "opus" and c["players"][1]["character_label"] == "LANCE"
@@ -37,7 +38,13 @@ def test_end_card_rows_from_report():
 def test_stage_clear_and_caption():
     s = stage_clear_card(META, 1, REPORT)
     assert s["kind"] == "stage_clear" and s["stage"] == 1 and dict(s["players"][0]["rows"])["Score"] == "1200"
-    assert caption_card(META, "life_stolen") == {"kind": "caption", "text": "LIFE STOLEN", "players": title_card(META)["players"]}
+    assert caption_card(META, "life_stolen") == {"kind": "caption", "text": "LIFE STOLEN", "tagline": TAGLINE,
+                                                 "players": title_card(META)["players"]}
+
+
+def test_every_card_carries_the_full_tagline():
+    cards = [title_card(META), stage_clear_card(META, 1, REPORT), end_card(META, REPORT), caption_card(META, "death")]
+    assert all(c["tagline"] == TAGLINE for c in cards)
 
 
 def test_video_chat_runs_on_the_video_clock():

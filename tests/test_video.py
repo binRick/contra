@@ -93,9 +93,11 @@ def test_landscape_with_cards_keeps_audio_in_step(emu, cfg, recorded_game, tmp_p
     cards = round(TITLE_S * emu.fps) + round(END_S * emu.fps)
     assert int(v["nb_frames"]) == 3 * 12 + cards
     assert abs(float(a["duration"]) - float(v["duration"])) <= 1 / emu.fps
-    first = _still(out, 0, tmp_path / "title.png")
-    game = _still(out, cards, tmp_path / "game.png")
-    assert first != game
+    n = int(v["nb_frames"])
+    title = _still(out, 0, tmp_path / "title.png")
+    game = _still(out, round(TITLE_S * emu.fps), tmp_path / "game.png")  # the first game frame
+    end = _still(out, n - 1, tmp_path / "end.png")
+    assert title != game and end != game and end != title
 
 
 def test_vertical_render(emu, cfg, recorded_game, tmp_path):  # noqa: F811

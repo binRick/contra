@@ -183,7 +183,7 @@ body { display: flex; align-items: center; justify-content: center; }
 .vertical > .card .who .name { font-size: 8cqw; }
 .vertical > .card .who .sub { font-size: 2.4cqw; }
 .vertical > .card .amp { font-size: 6cqw; }
-.vertical > .card .ctag { font-size: 3.6cqw; }
+.vertical > .card .ctag { font-size: 2.8cqw; white-space: nowrap; }
 .vertical > .card .crows { gap: .6cqw; }
 .vertical > .card .crow .k { font-size: 2cqw; }
 .vertical > .card .crow .v { font-size: 3.4cqw; }

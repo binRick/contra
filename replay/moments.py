@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from referee.tape import SIDES, TapeReader
-from replay.stats import died
+from replay.stats import died, stole
 
 BEFORE, AFTER = 15, 25  # the window around an event, in decisions (about 3 s before, 5 s after)
 BURST_MESSAGES, BURST_SPAN, BURST_SILENCE = 3, 10, 50
@@ -36,13 +36,11 @@ def _events(decisions: list[dict], msgs: list[dict], keys: dict) -> list[tuple[s
             me, you = s.lower(), o.lower()
             if prev is None:
                 continue
-            pc, po, c, oc = prev["facts"][me], prev["facts"][you], f[me], f[you]
+            pc, c = prev["facts"][me], f[me]
             if died(pc, c):
                 ev.append(("death", d, [keys[s]], s))
-            if c["lives"] > pc["lives"]:
-                nxt = decisions[i + 1]["facts"][you]["lives"] if i + 1 < len(decisions) else oc["lives"]
-                if oc["lives"] < po["lives"] or nxt < oc["lives"]:
-                    ev.append(("life_stolen", d, [keys[s], keys[o]], s))
+            if stole(decisions, i, me, you):
+                ev.append(("life_stolen", d, [keys[s], keys[o]], s))
             if c["weapon"] != pc["weapon"] and c["weapon"] != "normal":
                 ev.append(("weapon_pickup", d, [keys[s]], s))
         before = prev["facts"]["phase"] if prev else None

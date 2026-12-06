@@ -57,6 +57,16 @@ def scored(prev: dict, cur: dict) -> bool:
     return cur["score"] > prev["score"]
 
 
+def stole(decisions: list[dict], i: int, me: str, you: str) -> bool:
+    """At decisions[i], commando me ("p1"/"p2") gained a life while you lost one, then or by the next decision."""
+    pc, po = decisions[i - 1]["facts"][me], decisions[i - 1]["facts"][you]
+    c, o = decisions[i]["facts"][me], decisions[i]["facts"][you]
+    if c["lives"] <= pc["lives"]:
+        return False
+    nxt = decisions[i + 1]["facts"][you]["lives"] if i + 1 < len(decisions) else o["lives"]
+    return o["lives"] < po["lives"] or nxt < o["lives"]
+
+
 def ahead(c: dict, o: dict, stage: int) -> bool:
     """c leads o by LEAD_PX or more along the stage's direction of progress, both alive (lead_share counts these)."""
     if c["state"] != "alive" or o["state"] != "alive":
@@ -106,15 +116,12 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
         f = r["facts"]
         c, o, stage = f[me], f[you], r["stage"]
         if prev is not None:
-            pc, po = prev["facts"][me], prev["facts"][you]
+            pc = prev["facts"][me]
             if died(pc, c):
                 deaths.append({"decision": r["decision"], "stage": stage, "scroll": f["scroll"]})
             if scored(pc, c):
                 kills += 1
-            if c["lives"] > pc["lives"]:
-                nxt = decisions[i + 1]["facts"][you]["lives"] if i + 1 < len(decisions) else o["lives"]
-                if o["lives"] < po["lives"] or nxt < o["lives"]:
-                    stolen += 1
+            stolen += stole(decisions, i, me, you)
             if c["weapon"] != pc["weapon"] and c["weapon"] != "normal":
                 pickups += 1
         weapons[c["weapon"]] = round(weapons.get(c["weapon"], 0) + fpd / fps, 3)

@@ -18,7 +18,7 @@ function body(card) {
   if (card.kind === "title") {
     return `<div class="lbl">${esc(card.label)}</div><div class="cond ctitle">CONTRA</div>`
       + `<div class="cpair"><div class="ccol" style="--c:${esc(a.color)}">${who(a)}</div><div class="amp cond">&amp;</div>`
-      + `<div class="ccol" style="--c:${esc(b.color)}">${who(b)}</div></div><div class="tag ctag">${esc(card.tagline)}</div>`;
+      + `<div class="ccol" style="--c:${esc(b.color)}">${who(b)}</div></div>`;
   }
   if (card.kind === "caption") {
     return `<div class="cond ctitle ccap" style="--a:${esc(a.color)};--b:${esc(b.color)}">${esc(card.text)}</div>`;
@@ -37,7 +37,7 @@ export function showCard(root, card) {
     root.appendChild(el);
   }
   el.className = `card ${card.kind}`;
-  el.innerHTML = body(card);
+  el.innerHTML = body(card) + `<div class="tag ctag">${esc(card.tagline)}</div>`;
 }
 
 export function hideCard(root) {
