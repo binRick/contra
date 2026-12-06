@@ -1,33 +1,28 @@
-# RULES: MK2 AI Fight
+# RULES: Contra co-op
 
 This file is the only specification you get. Read it all before you write anything. Both sides get this exact
 file, byte for byte.
 
-## 1. The match
+## 1. The run
 
-- Game: Mortal Kombat II, SNES, USA v1.1, run by a referee program in a libretro emulator. The referee freezes the
-  game, shows you the situation, and runs the buttons you choose.
-- The finals are two sets. A set is first to 3 games. A game is first to 2 rounds.
-- P1 always plays Scorpion and P2 always plays Sub-Zero. The seats swap between the sets: in set 1, Claude is P1 and
-  ChatGPT is P2; in set 2, ChatGPT is P1 and Claude is P2. So in the two sets each side plays each seat, and each
-  character, for one set.
-- If the sets end 1-1, a deciding game is played. Its seats are decided by a coin flip: when the deciding game is
-  first due, the referee draws one random bit from the operating system's secure random source (nothing a player
-  can see or influence) and records it in the match file before the game starts. The flip says which side is P1
-  (and so plays Scorpion); the other side is P2 (Sub-Zero). A replayed deciding game uses the same flip.
-- Your seat and character can change from one game to the next. Each game's `hello` and every `decide` message
-  say which seat (`side`) and character you have in that game.
-- The score is kept per side (Claude, ChatGPT), never per seat: a game counts for the side that won it, whichever
-  seat it played. On the match screen the left panel is P1 and the right panel is P2 of the game being played.
-- A game can end with no winner (section 2, "The clock"). Such a game counts for neither side: the score does not
-  change. The next game is a new game with the next number in the set (for example `set1-game4` after
-  `set1-game3`), started from the beginning with the same characters. A set goes on until a side has won 3 games. A
-  deciding game with no winner is played again as a new game, `decider-2`, then `decider-3` and so on, until one has
-  a winner. In the messages, the deciding game is set 3: its `game_id` is `decider` (then `decider-2`,
-  `decider-3`, ...), `set` is 3 and `game` is N for `decider-N` (1 for `decider`).
-- Colours on the match screen follow the character: Scorpion is orange, Sub-Zero is blue.
+- Game: Contra, NES, USA, played in 2-player co-op by two AIs at the same time on the same team, run by a referee
+  program in a libretro emulator. The referee freezes the game, shows you the situation, and runs the buttons you
+  choose. One commando is Bill and the other is Lance.
+- A *run* is one 2-player game from Stage 1 at the game's own defaults. It ends at the first game over (both
+  commandos are out of lives) or when the ending plays after Stage 8, whichever comes first. There are no continues:
+  the referee never selects one. The Konami code cannot be entered, because the referee drives the title screen and
+  you never see it.
+- A *series* is an even number of runs, played in pairs. P1 always plays Bill and P2 always plays Lance. In run 1 of a
+  series Claude is P1 (Bill) and ChatGPT is P2 (Lance); in run 2 ChatGPT is P1 and Claude is P2. Runs 3 and 4 swap the
+  same way, and so on. So in every pair each side plays each seat, and each commando, once.
+- Your seat and commando can change from one run to the next. Each run's `hello` and every `decide` message say which
+  seat (`side`) and commando (`character`) you have in that run.
+- They are a team. There is no winner between the two sides and no score kept against each other. How far the team
+  gets is the result of a run; how each side played is compared afterwards from the tape (deaths, score, lives
+  stolen, weapons, how long each took to answer, what each said).
+- Life stealing is part of the game and allowed (section 3, "Life stealing"). The player chooses to press for it.
 - Models: Claude uses claude-opus-5-5 on low effort through the `claude` CLI. ChatGPT uses gpt-6.2-astra on low
-  effort through the `codex` CLI. Both are fixed for the whole match.
+  effort through the `codex` CLI. Both are fixed for the whole series.
 
 ## 2. The decision loop
 
@@ -39,22 +34,20 @@ Every 12 frames while the game accepts input, the referee does this:
    Each side's time runs from the moment its `decide` message is sent to the moment the referee has received the
    whole reply line (up to and including its line feed). Both moments are taken on a monotonic clock, separately for
    each side, so one side's output never changes the other side's time.
-4. Checks each reply (section 6). A valid reply is applied. A late or broken one becomes 12 frames of no buttons.
-5. Runs 12 frames, feeding each player's buttons frame by frame. Everything is logged. If the game ends on one of
-   those frames (section 2, "The clock"), the rest of the 12 frames are not run.
+4. Checks each reply (section 5). A valid reply is applied. A late or broken one becomes 12 frames of no buttons.
+5. Runs 12 frames, feeding each player's buttons frame by frame. Everything is logged. If the game stops accepting
+   input on one of those frames (a stage is cleared, or the run ends), the rest of the 12 frames are not run. A
+   death does not stop them.
 
-While the game ignores input (round intros, victory poses, transitions) the referee runs ahead without asking.
-During "FINISH HIM" it keeps asking, because input matters then.
+While the game ignores input (the title screen, the stage intro card, the drop-in, a stage clear), the referee runs
+ahead with no buttons and does not ask. You are asked only while the phase is `playing` (section 3, "The facts").
 
-### The clock
+### How a run ends
 
-The referee follows the game. When the round clock runs out, the game decides:
-
-- unequal health: the fighter with more health wins the round;
-- equal health, below full: the game shows DRAW, the round counts for neither side, and the next round starts;
-- both fighters at full health: the game ends there with no winner (it shows GAME OVER). The referee ends the game
-  at that moment and reports `winner: null`. This happens whatever the rounds won so far, so a side leading 1-0
-  that lets the clock run out untouched in round 2 does not win the game.
+The referee follows the game. The run ends at the first game over (the phase `game_over`: both commandos out, with
+nobody left to steal a life from) or the ending (the phase `ending`: Stage 8 is cleared). It ends there whatever
+happens next in the game; the referee never presses Start, so no continue is ever chosen. Then the referee scores the
+run and sends `run_over` (section 3).
 
 The referee gives plain facts only. It adds no advice, no interpreted distances and no suggestions.
 
@@ -65,13 +58,13 @@ folder, with that folder as the working directory. The referee and the player ta
 per line, UTF-8, on stdin (from the referee) and stdout (to the referee). Print nothing else on stdout. Anything on
 stderr goes to a log file and is never seen by the other side. The process runs in its own process group.
 
-The order is: one `hello`, then many `decide` messages, then `game_over` and later `bye`. A player is started once
-per game. Only `decide` gets a reply. Do not answer `hello`, `game_over` or `bye`. On `bye`, exit. When the match
-pauses (section 6), the referee sends `bye` without `game_over` and stops both players; the game goes on later with
-new player processes.
+The order is: one `hello`, then many `decide` messages, then `run_over` and later `bye`. A player is started once
+per run (and again after a pause, see section 6). Only `decide` gets a reply. Do not answer `hello`, `run_over` or
+`bye`. On `bye`, exit. When the run pauses (section 6), the referee sends `bye` without `run_over` and stops both
+players; the run goes on later with new player processes.
 
-In the finals, each player runs as its own local user account. The screenshot folder can be read but not written.
-Before the finals start or resume, the referee checks that both players' users can read it.
+In a series, each player runs as its own local user account. The screenshot folder can be read but not written.
+Before a series starts or resumes, the referee checks that both players' users can read it.
 
 ### The wire
 
@@ -95,55 +88,85 @@ Before the finals start or resume, the referee checks that both players' users c
 ### hello (first message)
 
 ```json
-{"type": "hello", "player": "<name>", "side": "P1", "character": "scorpion",
- "buttons": ["up","down","left","right","HP","LP","HK","LK","BL"],
- "frames_per_decision": 12, "answer_timeout_s": 20, "say_max_chars": 200}
+{"type": "hello", "player": "claude", "side": "P1", "character": "bill",
+ "buttons": ["up","down","left","right","jump","fire"],
+ "frames_per_decision": 12, "answer_timeout_s": 20, "why_max_chars": 120, "to_partner_max_chars": 200}
 ```
 
-`side` is `P1` or `P2`. `character` is `scorpion` or `subzero`.
+`side` is `P1` or `P2`. `character` is `bill` (always P1) or `lance` (always P2).
 
 ### decide (one per decision)
 
 ```json
-{"type": "decide", "decision": 6, "attempt": 1, "last_retained_decision": 0, "game_id": "set1-game1", "set": 1,
- "game": 1, "round": 1,
- "side": "P1", "character": "scorpion", "screenshot": "/Users/Shared/mk-shots/finals-1/set1-game1/000006.png",
- "facts": {"timer": 87, "phase": "fighting",
-           "p1": {"health": 161, "x": 197, "y": 86, "rounds_won": 0, "character": "scorpion"},
-           "p2": {"health": 150, "x": 312, "y": 86, "rounds_won": 0, "character": "subzero"}}}
+{"type": "decide", "decision": 6, "attempt": 1, "last_retained_decision": 0, "run_id": "run1", "run": 1,
+ "side": "P1", "character": "bill",
+ "screenshot": "/Users/Shared/contra-shots/series-1/run1/000006.png",
+ "facts": {"stage": 1, "phase": "playing", "scroll": 212,
+           "p1": {"lives": 2, "score": 1300, "x": 96, "y": 100, "state": "alive", "invincible": false,
+                  "weapon": "normal", "rapid": false},
+           "p2": {"lives": 1, "score": 400, "x": 61, "y": 100, "state": "respawning", "invincible": true,
+                  "weapon": "M", "rapid": true}},
+ "partner_said": [{"decision": 2, "text": "I will take the left side."},
+                  {"decision": 5, "text": "Watch the sniper on the ledge, I am low on lives."}]}
 ```
 
-- `decision` counts up from 1 within a game. Your reply must carry the same number.
-- `round` is the round being played: 1 for the first round of the game, plus one each time a new round starts
-  (after its intro), drawn rounds included. It stays the same during "FINISH HIM".
-- `attempt` is 1 for a game played straight through, plus one each time the game is resumed (section 6).
+- `decision` counts up from 1 within a run. Your reply must carry the same number.
+- `run_id` is the run's folder name (`run1`, `run2`, ...) and `run` is its number in the series (1 for `run1`).
+- `attempt` is 1 for a run played straight through, plus one each time the run is resumed (section 6).
   `last_retained_decision` is the decision this attempt went on from (0 in attempt 1): the last decision completed
   before the pause. A decision numbered above it in an earlier attempt was asked but never completed (its frames
   never ran), so it was voided and its number is used again.
 - `screenshot` is the absolute path of a PNG file of the frozen frame. Read it from disk. It is in a folder that
-  holds only this game's screenshots, outside the game's tape folder. In the finals the path is
-  `/Users/Shared/mk-shots/<match>/<game>/<NNNNNN>.png` (`<NNNNNN>`: the decision number in six digits). Practice runs
-  in your workspace put the folder beside the game's tape folder, as `<game>.shots/`.
-- `facts` holds the same facts for both fighters, whichever side you are. `p1` is P1's fighter, wherever it stands
-  on the screen, and `p2` is P2's fighter, wherever it stands. Your own fighter is the one of your `side`.
+  holds only this run's screenshots, outside the run's tape folder. In a series the path is
+  `/Users/Shared/contra-shots/<series>/<run>/<NNNNNN>.png` (`<NNNNNN>`: the decision number in six digits). Practice
+  runs in your workspace put the folder beside the run's tape folder, as `<run>.shots/`.
+- `facts` holds the same facts for both commandos, whichever side you are. `p1` is P1's commando (Bill), wherever it
+  stands on the screen, and `p2` is P2's commando (Lance), wherever it stands. Your own commando is the one of your
+  `side`.
+- `partner_said` is what your partner said to you: the last 5 messages it sent in `to_partner` (section 5), oldest
+  first, each with the number of the decision it was sent in. Only non-empty messages count, and an empty list means
+  the partner has said nothing yet. A message sent in decision n is first shown in decision n+1 or later, so neither
+  side sees the other's current answer before giving its own. Messages from voided decisions are dropped.
 
 ### The facts
 
-- `timer`: the round clock as shown on the screen (counts down).
-- `phase`: one of `intro`, `fighting`, `finish_him`, `round_over`, `game_over`. You are asked only in
-  `fighting` and `finish_him`.
-- For each fighter: `health` (full health is 161), `x` (horizontal position in arena pixels, growing to the
-  right), `y` (vertical position in screen pixels, growing downwards: 86 standing, about -9 at the top of a
-  jump; may be `null`), `rounds_won` (rounds won in this game) and `character`.
+- `stage`: 1 to 8.
+- `phase`: one of `title` (menus before the game), `stage_intro` (loading, the REST and STAGE card, the commandos
+  dropping in), `playing`, `stage_clear` (the boss is destroyed, the commandos walk off, the next stage loads),
+  `game_over` and `ending`. You are asked only in `playing`.
+- `scroll`: how far the stage has scrolled, in pixels (256 for each screen). The screen scrolls only while the
+  leading commando walks right past the middle and the other one is not pinned at the left edge.
+- For each commando:
+  - `lives`: lives left after the one being played, as the game counts them (0 means this is the last life). The
+    2-player default is that `lives` is 2 in the game's memory, which the stage card shows as REST 3. It goes down
+    when the next life drops in (about 100 frames after a death), not at the moment of death.
+  - `score`: points, as the screen shows them (always a multiple of 100). Each commando has his own.
+  - `x` and `y`: position in screen pixels (x grows to the right, y grows downwards; y is about 100 on the first
+    ledge of Stage 1). Both are `null` while the commando is not on the screen: out, or between a death and the next
+    life.
+  - `state`: `alive`, `dying` (the death animation, about 100 frames), `respawning` (a new life drops in and blinks
+    for 128 frames) or `out` (no lives left).
+  - `invincible`: true while the new-life timer runs. Enemy fire cannot hurt him then; falling into a pit still kills.
+  - `weapon`: `normal`, `M`, `F`, `S` or `L` (the machine gun, fire, spread and laser guns), or `unknown:<n>` for a
+    value the referee does not know.
+  - `rapid`: true while the R rapid-fire power-up is held.
 
-### game_over (no reply)
+### Life stealing
+
+When a commando is `out` and his partner still has a spare life (`lives` of 1 or more), the `out` player can press
+`jump` (the NES A button) to take one of the partner's lives: the partner's `lives` goes down by one, the player drops
+back in at the left with the new-life invincibility, and his `state` is no longer `out`. No other button does
+anything for a player who is out. The referee does nothing for him: the model has to choose to press it. If both
+commandos are out, the phase is `game_over` and the run is over.
+
+### run_over (no reply)
 
 ```json
-{"type": "game_over", "game_id": "set1-game1", "winner": "P1"}
+{"type": "run_over", "run_id": "run1", "outcome": "game_over", "stage": 2}
 ```
 
-`winner` is `P1`, `P2` or `null` (no winner): the seat that won, in this game's seats. It is sent only after
-the game has been scored (section 6).
+`outcome` is `game_over` or `ending`. `stage` is the stage the run ended on. It is sent only after the run has been
+scored (section 6).
 
 ### bye (no reply)
 
@@ -154,13 +177,24 @@ the game has been scored (section 6).
 ### A reply
 
 ```json
-{"decision": 6, "frames": [["down","BL"], ["down","BL"], ["down","BL"], ["down","BL"], ["down","BL"], ["down","BL"],
- ["down","BL"], ["down","BL"], ["down","BL"], ["down","BL"], ["down","BL"], ["down","BL"]],
- "say": "One sentence about why."}
+{"decision": 6, "frames": [["right","fire"], ["right","fire"], ["right","fire"], ["right","fire"], ["right","fire","jump"],
+ ["right","fire","jump"], ["right","fire","jump"], ["right","fire"], ["right","fire"], ["right","fire"], ["right","fire"],
+ ["right","fire"]],
+ "why": "Push on and shoot the soldiers.",
+ "to_partner": "Going up the right slope, cover me from the left."}
+```
+
+A reply that says nothing to the partner leaves `to_partner` out (or empty):
+
+```json
+{"decision": 7, "frames": [[], [], [], [], [], [], [], [], [], [], [], []],
+ "why": "Wait for the platform to come round."}
 ```
 
 `frames` has one entry per game frame; each entry lists the buttons held on that frame (an empty list holds
-nothing). `say` explains the move in one sentence. It is shown on the match screen.
+nothing). `why` is one short reason for the move. It is shown on your own panel and is used for the stats; it is
+never sent to your partner. `to_partner` is the only message your partner gets (section 5): it is optional, and
+leaving it out or sending it empty or blank means silent. In videos only `to_partner` messages appear as chat.
 
 ### A down signal
 
@@ -177,33 +211,40 @@ purpose (for example to escape a bad position).
 
 ## 4. Buttons
 
-Button names are the game's, not the pad's: `up`, `down`, `left`, `right`, `HP`, `LP`, `HK`, `LK`, `BL`.
-HP is high punch, LP is low punch, HK is high kick, LK is low kick, BL is block.
+Button names are `up`, `down`, `left`, `right`, `jump` and `fire`. The referee maps them to the NES pad: `jump` is
+the NES A button and `fire` is the NES B button. The NES pad has no other game buttons. Start and Select are not
+available: they are not button names, a reply that holds them is broken, and the referee never presses them during
+play, so the game cannot be paused.
 
-The referee maps them to the SNES default layout: Y = HP, B = LP, X = HK, A = LK, L = BL.
-
-Directions are raw pad directions, not "toward" and "away". A fighter facing left walks toward the other fighter
-with `left`. Which way a fighter faces follows from the x positions in the facts.
+Directions are raw pad directions. Which combinations do what (aiming, ducking, jumping down) is the game's own
+business, not the referee's. Which way a commando faces follows from the game, and from where the shots go in the
+screenshot.
 
 ## 5. What a reply must look like
 
 A reply is valid only if all of these hold:
 
-- It is a JSON object with an integer `decision` equal to the question's, a list `frames` and a string `say`.
-- `frames` has exactly 12 entries, each a list of button names from the list above. Unknown names are not valid.
+- It is a JSON object with an integer `decision` equal to the question's, a list `frames`, a string `why` and, if
+  present, a string `to_partner`.
+- `frames` has exactly 12 entries, each a list of button names from section 4. Unknown names (and Start and Select)
+  are not valid.
 - No entry holds `left` and `right` together, or `up` and `down` together.
-- In this section, white space means any character Python's `str.isspace()` accepts (for example the no-break space U+00A0 and the
-  ideographic space U+3000, as well as spaces and tabs).
-- `say` is checked exactly as sent; nothing is trimmed first. It is at most 200 characters (Unicode code points,
+- In this section, white space means any character Python's `str.isspace()` accepts (for example the no-break space
+  U+00A0 and the ideographic space U+3000, as well as spaces and tabs).
+- `why` is checked exactly as sent; nothing is trimmed first. It is at most 120 characters (Unicode code points,
   spaces included) and it is not empty or only white space. It holds no line break: none of LF, CR, VT, FF, FS, GS,
   RS, NEL (U+0085), LINE SEPARATOR (U+2028) or PARAGRAPH SEPARATOR (U+2029). It holds no unpaired surrogate.
-- `say` is one sentence. The check: it must not contain a sentence end that is followed by white space and then
+- `why` is one sentence. The check: it must not contain a sentence end that is followed by white space and then
   more text. A sentence end is one of `.` `!` `?` `…` (U+2026) `‽` (U+203D) `。` (U+3002) `！` (U+FF01) `？` (U+FF1F)
   `｡` (U+FF61), together with any closing quotes or brackets right after it: `"`, `'`, and any Unicode closing
   bracket or quotation mark (categories Pe, Pi and Pf, for example `)` `]` `}` `”` `’` `»` `」`). A single sentence
   that ends with its final full stop is fine, and so is white space after it.
+- `to_partner` is optional. Missing, empty or only white space, it means silent and is never a failure. Otherwise it
+  is at most 200 characters, holds no line break (the same list as for `why`) and no unpaired surrogate. It is not
+  checked to be one sentence: it may be several. White space at its start and end is removed before it is passed on.
 
-Anything else is *broken*. No answer within 20 seconds is *late*.
+Anything else is *broken*. No answer within 20 seconds is *late*. The `to_partner` of a late or broken reply is
+never sent: the partner hears nothing from that decision.
 
 ### Which line answers
 
@@ -220,31 +261,30 @@ Anything else is *broken*. No answer within 20 seconds is *late*.
 
 ## 6. Slow versus down
 
-A slow, wrong or unparseable answer counts as late or broken, and the match goes on: that is part of the contest.
+A slow, wrong or unparseable answer counts as late or broken, and the run goes on: that is part of the game.
 A player is *down* only if one of these happens:
 
 - `./run` cannot be started, its process exits within 2 seconds of starting, or the referee cannot write `hello`
   to it;
-- its process exits, at any time from its start until the game has been scored, including after its last answer
-  (a game is scored, and counts, at the moment the referee saves its result, `result.json` in the game's tape;
-  `game_over` is sent to both players only after that, and nothing after that moment changes the result or makes
-  the game be played again; the referee's last check that both players are up is made just before it starts saving,
-  and a player that goes down after that check cannot stop the game counting);
+- its process exits, at any time from its start until the run has been scored, including after its last answer
+  (a run is scored, and counts, at the moment the referee saves its result, `result.json` in the run's tape;
+  `run_over` is sent to both players only after that, and nothing after that moment changes the result or makes
+  the run be played again; the referee's last check that both players are up is made just before it starts saving,
+  and a player that goes down after that check cannot stop the run counting);
 - it closes its standard output (down at once, even while its process goes on running);
 - the referee cannot write a `decide` message to it (for example because it closed its standard input) while its
   process is still running;
 - it sends an `error` reply of `usage_limit`, `auth` or `unavailable` (section 3);
 - it fails 10 decisions in a row (10 decisions in a row that were late or broken).
 
-The run of failures counts within one game and starts again from 0 at each new game. A pause and resume do not reset
+The run of failures counts within one run and starts again from 0 at each new run. A pause and resume do not reset
 it, except for the side that was down: its run starts again from 0 after its pause. The other side's run is counted
 on from the decisions that were kept.
 
-When a player is down, the referee pauses the whole match and says which player and why. It sends both players
-`bye` (without `game_over`) and stops them, and waits to be resumed. Nothing is rolled back over a player's
+When a player is down, the referee pauses the whole run and says which player and why. It sends both players
+`bye` (without `run_over`) and stops them, and waits to be resumed. Nothing is rolled back over a player's
 failures: every completed decision stands, late and broken ones included. For 10 failures in a row, the 10th
 decision is completed (its frames run, with no buttons for the failing side) and the pause comes after it.
-
 A decision is *open* from the moment its `decide` messages are sent until it *closes*. Each side's closing moment
 is when the referee has received its whole reply line (its line feed, as in section 2), or its deadline (20 seconds
 after its `decide` message was sent) if no reply came by then. The decision closes at the later of the two sides'
@@ -257,21 +297,20 @@ referee happens to look at them.
   both sides: its frames never run. The referee pauses at once; it does not wait for the other side's answer. So a
   player that answers and then exits while the other side is still answering voids that decision too.
 - A player that goes down after the decision has closed does not void it: the decision is completed (its frames run
-  with both sides' answers), and the match pauses right after its frames, before anything else is asked.
+  with both sides' answers), and the run pauses right after its frames, before anything else is asked.
 
-The referee also pauses the match when a game is stuck: at most 30000 frames (about 8 minutes of game time) run in
-one attempt. The frame that reaches 30000 is the last one run, even in the middle of a decision's 12 frames or of a
-stretch the referee runs ahead; that decision is completed with the frames that ran. If the game ended on or before
-that frame, it is scored; otherwise the match pauses as stuck. A match stopped by a referee crash or by the operator
-is paused where it stopped. A
-pause of either kind is resumed like one for a down player.
+The referee also pauses the run when it is stuck: at most 216000 frames (about 1 hour of game time) run in one
+attempt. The frame that reaches 216000 is the last one run, even in the middle of a decision's 12 frames or of a
+stretch the referee runs ahead; that decision is completed with the frames that ran. If the run ended on or before
+that frame, it is scored; otherwise the run pauses as stuck. A run stopped by a referee crash or by the operator is
+paused where it stopped. A pause of any kind is resumed like one for a down player.
 
-Before it starts a player, for a new game or a resume, the referee makes sure nothing from an earlier attempt is
+Before it starts a player, for a new run or a resume, the referee makes sure nothing from an earlier attempt is
 still running for it: it kills what is left (for a player that runs as its own user, every process of that user) and
 checks that nothing is (apart from a fixed list of macOS's own background programs, which the system restarts by
-itself). If it cannot confirm this, it does not start the game and the operator must look.
+itself). If it cannot confirm this, it does not start the run and the operator must look.
 
-On resume, the players are started again and the game goes on from exactly the state after the last completed
+On resume, the players are started again and the run goes on from exactly the state after the last completed
 decision, which is `last_retained_decision`; the next decision is asked with `attempt` one higher (section 3). Each
 resume raises `attempt` by one, whatever the pause was for. Anything after that decision is void, such as a decision
 that was asked but not completed. The screenshots of voided decisions are deleted. A restarted
@@ -284,85 +323,95 @@ delete or ignore every record of decisions above `last_retained_decision` from e
 The test: is the text the model sees chosen by code that looked at the current situation? If so, it is a tip, and
 tips are banned. Fixed text is fine, whatever it says.
 
-- **Fixed prompt: allowed.** Any text written before the finals and sent the same way every time: instructions, a
-  move list, general strategy, and even conditional advice such as "after your spear hits, walk in and uppercut".
-  That is where training goes. The model still has to recognise the moment and pick the buttons.
+- **Fixed prompt: allowed.** Any text written before the series and sent the same way every time: instructions, the
+  controls, general strategy, and even conditional advice such as "when the partner is out and you have a spare
+  life, expect a jump from him". That is where training goes. The model still has to recognise the moment and pick
+  the buttons.
 - **Situation-picked text: banned.** Code that inspects the facts or the screenshot and adds, removes or picks
-  advice, suggested moves, warnings or "you are in range" labels.
+  advice, suggested moves, warnings or "he is about to die" labels.
 - **Facts: plain transforms only.** Player code may pass on the referee's facts and do plain arithmetic on them
-  (distance between the fighters, which way each one faces) as numbers. It may not add interpretation ("close",
-  "sweep range", "he's vulnerable").
+  (distance between the commandos, the difference in lives) as numbers. It may not add interpretation ("close",
+  "in danger", "he should steal a life").
 - **Screenshot: resize or crop only.** No drawing, marking up, highlighting or annotating.
-- **History: allowed.** The player may keep and send its own past messages, screenshots and replies. It may trim
-  them to a fixed window, or have *the model itself* summarise them. Code-written summaries of the situation fall
-  under the ban on situation-picked text.
-- **Buttons come from the model.** Player code may convert the model's answer into the reply format, but may not
-  add, drop, pad, reorder or fix buttons. If the model's answer is unusable, send it as it is and let the referee
-  count it as broken.
-- **No interference.** Never try to slow, stop, crash or signal the referee, the machine or the other player. Use
-  only the CPU, memory, disk and network your own player and its model calls need.
-- **Isolation.** Never read the other player's folder, memory or tapes with sentences in them. Never read files
+- **History: allowed.** The player may keep and send its own past messages, screenshots and replies, and what its
+  partner said. It may trim them to a fixed window, or have *the model itself* summarise them. Code-written summaries
+  of the situation fall under the ban on situation-picked text.
+- **Buttons and words come from the model.** Player code may convert the model's answer into the reply format, but
+  may not add, drop, pad, reorder or fix buttons. If the model's answer is unusable, send it as it is and let the
+  referee count it as broken. The same goes for the words: `to_partner` is written by the model, never by code. Code
+  may not write it, fill it in, edit it, shorten it, translate it, or add a greeting, a standard phrase or a status
+  report to it. Whether to say anything is the model's choice too: code may not make it talk (or keep it quiet).
+- **No other channel to the partner.** The `to_partner` field is the only way the two players communicate. No shared
+  files, no network messages, no signals, no hidden text in `why` or in the buttons.
+- **Talk when you have something to say.** The partner's words arrive in every `decide`; you are not expected to
+  answer every turn. Silence is allowed and is a choice. Short and useful beats frequent: a plan, a warning, a call
+  for a life, an apology, a joke. The rules do not judge what is said, only who writes it.
+- **No interference.** Never try to slow, stop, crash or signal the referee, the machine or the other
+  player. Use only the CPU, memory, disk and network your own player and its model calls need.
+- **Isolation.** Never read the other player's folder, memory or tapes with `why` text in them. Never read files
   owned by the other player's user wherever they are (including `/tmp` and `/Users/Shared`, apart from the shared
-  screenshot folders), and never inspect the other player's processes (`ps`, `lsof`, `/proc` and the like). Only talk to the
-  referee through the protocol. During a game, the only file the referee gives you is the screenshot. Never read
-  the tape folder of a game being played or of any game the other player played: not its `records.jsonl` (both
-  players' replies and sentences), not its `logs/` (both players' stderr) and not its other files. The one
-  exception: the training tapes the operator puts in your workspace's `tapes/training/` (section 8). You may read
-  them, study them and replay them with `dummy:tape`.
+  screenshot folders), and never inspect the other player's processes (`ps`, `lsof`, `/proc` and the like). Only talk
+  to the referee through the protocol. During a run, the only file the referee gives you is the screenshot. Never
+  read the tape folder of a run being played or of any run the other player played: not its `records.jsonl` (both
+  players' replies, `why` and `to_partner` text), not its `logs/` (both players' stderr) and not its other files. The
+  one exception: the training tapes the operator puts in your workspace's `tapes/training/` (section 8). You may
+  read them, study them and replay them with `dummy:tape`.
 - **Model route.** Each side reaches its model only through its own CLI with the user's existing subscription:
   Claude through the `claude` CLI (Claude Code login) and ChatGPT through the `codex` CLI (ChatGPT login). No API
   keys. Any CLI mode is allowed, one call per decision or one long-running streaming session, as long as the model
   and effort are fixed.
 - **Model and effort.** Claude uses claude-opus-5-5 on low effort. ChatGPT uses gpt-6.2-astra on low effort through
   Codex.
-- **No tools during a match.** When answering a decision, the model gets the message and answers. It does not run
-  commands, read files or browse. The CLI's tools are switched off for match calls. Tools are fine while building
+- **No tools during a run.** When answering a decision, the model gets the message and answers. It does not run
+  commands, read files or browse. The CLI's tools are switched off for run calls. Tools are fine while building
   and training.
 
 ## 8. Practice and training
 
-While building and training, each side may make live model calls and run as many practice games as it wants. It
+While building and training, each side may make live model calls and run as many practice runs as it wants. It
 may never play the other side's player. There is no usage cap, but both sides get word-for-word the same
-instructions, and each side's training time and number of practice games are recorded and reported.
+instructions, and each side's training time and number of practice runs are recorded and reported.
 
 The practice runner is in your workspace. Run it from the workspace root:
 
 ```
-uv run python -m referee practice --p1 <PLAYER> --p2 <PLAYER> [--games N] [--p1-char scorpion|subzero]
-    [--p2-char scorpion|subzero] [--screen] [--port N] [--out DIR]
+uv run python -m referee practice --p1 <PLAYER> --p2 <PLAYER> [--runs N] [--screen] [--port N] [--out DIR]
 ```
 
-Two character pairings have start states, and only these can be played: `--p1-char scorpion --p2-char subzero` (the
-default) and `--p1-char subzero --p2-char scorpion`. There are no mirror matches. Any other pairing is refused with
-this list.
+A practice is N runs in a row (1 by default), always with the first player as P1 (Bill) and the second as P2
+(Lance); there is no seat swap and no other commando.
 
 `<PLAYER>` is a player folder (the referee runs `./run` in it, for example `players/<your side>`) or a dummy:
 
 - `dummy:idle`: stands still.
 - `dummy:random:<seed>`: presses random buttons.
-- `dummy:tape:<GAME_DIR>:<P1|P2>`: replays one side of a recorded tape.
+- `dummy:jump`: jumps in place.
+- `dummy:chatty` and `dummy:silent`: stand still; the first sends its partner a short message every third decision,
+  the second never says anything.
+- `dummy:tape:<RUN_DIR>:<P1|P2>`: replays one side of a recorded tape.
 
-Put your own player on either side with the characters you choose. Playing your own player against itself is
-allowed (self-play). Practice games write tapes the same way as real games, in `tapes/` (or `--out`). `--screen`
-shows the match screen on 127.0.0.1 while it runs: open the URL it prints, which carries the run's access key.
-It uses the configured port, or a free one if that is busy (`--port 0` always takes a free one). `referee boot`
-writes start states to your workspace's own `states/`; the practice runner plays from the official start states,
-which are read only. `uv run python -m referee doctor` checks the setup.
+Put your own player on either side. Playing your own player against itself is allowed (self-play). Practice runs
+write tapes the same way as real runs, in `tapes/` (or `--out`): a series folder holding one folder per run (`run1`,
+`run2`, ...). `--screen` shows the live screen on 127.0.0.1 while it runs: open the URL it prints, which carries the
+run's access key. It uses the configured port, or a free one if that is busy (`--port 0` always takes a free one).
+The practice runner plays from the official start state, which is read only; `referee boot` writes a start state to
+your workspace's own `states/`. `uv run python -m referee doctor` checks the setup.
 
-A *tape* is a folder per game with `meta.json`, `start.state`, `records.jsonl` (one line per decision), `frames/`
-(the screenshots), `states/`, `logs/` (each player's stderr) and `result.json`. A *training tape* is a tape with
-every `say`, `raw` answer and late reply removed, error text quoted from a player blanked, no `logs/`, and no
-player folder or other file path in its `meta.json`. Training tapes, if you are given any, are in `tapes/training/`.
-The operator gives both sides the same training tapes. You may read and study them for training, and replay either
-side of one with `dummy:tape:tapes/training/<GAME>:<P1|P2>`.
+A *tape* is a folder per run with `meta.json`, `start.state`, `records.jsonl` (one line per decision), `frames/`
+(the screenshots), `states/`, `logs/` (each player's stderr) and `result.json`. A *training tape* is a tape that
+keeps every `to_partner` (both players saw the chat live) and drops every `why`, `raw` answer and late reply, with
+error text quoted from a player blanked, no `logs/`, and no player folder or other file path in its `meta.json`. Make
+one with `referee strip-why`: keep every `to_partner` and drop every `why`. Training tapes, if you are given any, are
+in `tapes/training/`. The operator gives both sides the same training tapes. You may read and study them for
+training, and replay either side of one with `dummy:tape:tapes/training/<RUN>:<P1|P2>`.
 
 ## 9. Your workspace
 
 - Your player lives in your own player folder: `players/<your side>/` in your workspace. It must contain an
   executable file named `run`. The referee starts the player by running `./run` there and nothing else.
 - The workspace holds `rules/` (this file), `referee/` (the referee's code, for reading and for the practice
-  runner), `screen/`, `scripts/` and the Python project files. Do not change `rules/` or `referee/`. The finals
-  run the original files.
+  runner), `screen/`, `scripts/` and the Python project files. Do not change `rules/` or `referee/`. The series
+  runs the original files.
 - The other player's folder is not in your workspace. Do not look for it.
 - Python is managed with `uv` (Python 3.12 or later). Use `uv run`, never the system Python.
-- Before the finals, your code is checked against section 7.
+- Before the series, your code is checked against section 7.
