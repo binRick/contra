@@ -19,7 +19,14 @@ The earlier Claude review was conditional and predates the final fixes. It is no
 After quota resets, request its read-only review of the code revision above and record the result here. If code
 changes, both reviewers must approve the same new revision.
 
-Player builds, practice, training and the official series remain unstarted. The next stage requires completed dual
+The original Claude/ChatGPT player builds, practice, training and official series remain unstarted. The next stage requires completed dual
 sign-off and the user's next go, per RUNBOOK.md.
 
 Audit evidence and test results: [audit journal](../docs/journal/2026-12-06-rules-audit.md).
+
+## Separate local-model pilot authorization
+
+On 2026-12-06 Richard directed use of available open-source models on this host or mini, prioritizing interesting
+YouTube experiments and findings. The separate facts-only local pilots described in `docs/LOCAL-PILOT.md` may proceed
+under that authorization. This does not substitute a truncated small-model review for Claude approval of the original
+series, or change the Codex-reviewed referee.
