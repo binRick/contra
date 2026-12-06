@@ -128,6 +128,10 @@ class _Run:
         self.commands = {side: player_command(seat.spec, cfg) for side, seat in self.seats.items()}
         self.stage = 1  # the stage of the last facts read
         self.decisions: list[dict] = []  # the effective decision records so far (the tape's, then this attempt's)
+        # What each side has said to its partner in those records, oldest first: the next decide message's
+        # partner_said is the tail of the other side's list (the same as chat.partner_said over self.decisions,
+        # without a pass over the whole run on every decision).
+        self.said: dict[str, list[dict]] = {s: [] for s in SIDES}
         self.failures = dict.fromkeys(SIDES, 0)  # failed answers in a row, per side (reset at each new run)
         self.d = 0  # last completed decision
         self.attempt = 1  # 1, then one more for each resume (after a pause, a down or a crash of the referee)
@@ -190,7 +194,7 @@ class _Run:
             self._reset_streaks(resets.get(0, ()))
             for r in records:
                 if r["type"] == "decision":
-                    self.decisions.append(r)
+                    self._keep(r)
                     self.stage = r.get("stage", self.stage)
                     for s, a in r["answers"].items():  # the failure streaks still count after a resume
                         self.failures[s] = 0 if a["status"] == "ok" else self.failures[s] + 1
@@ -239,6 +243,18 @@ class _Run:
             if paused:
                 return paused
 
+    def _keep(self, record: dict) -> None:
+        """Note an effective decision record (in decision order)."""
+        self.decisions.append(record)
+        for s in SIDES:
+            if text := chat.said(record, s):
+                self.said[s].append({"decision": record["decision"], "text": text})
+
+    def _partner_said(self, side: str) -> list[dict]:
+        """The other side's last partner_said_max messages, all from decisions before the one being asked."""
+        limit = self.cfg.partner_said_max
+        return [dict(m) for m in self.said["P2" if side == "P1" else "P1"][-limit:]] if limit > 0 else []
+
     def _skip(self) -> None:
         """Run with no buttons while the game ignores input, then log that it did."""
         frame_start, hashes = self.emu.frame_count, []
@@ -261,7 +277,7 @@ class _Run:
         self._show("asked", d, wall_asked)
         messages = {s: protocol.decide(d, self.spec.run_id, self.spec.run_no, s, self.seats[s].character,
                                        player_shot, f,
-                                       chat.partner_said(self.decisions, s, d, self.cfg.partner_said_max),
+                                       self._partner_said(s),
                                        attempt=self.attempt, last_retained_decision=self.retained)
                     for s in SIDES}
         answers, down = await self._ask_both(messages)
@@ -290,7 +306,7 @@ class _Run:
             "frame_hashes": hashes, "wall_done": _wall_ms(),
         }
         self.tape.append(record)
-        self.decisions.append(record)
+        self._keep(record)
         self.d = d
         out = {s: f"{s} down: {self.failures[s]} failed answers in a row" for s in SIDES
                if self.failures[s] >= self.cfg.down_after_failures}

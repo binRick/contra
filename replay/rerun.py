@@ -1,4 +1,4 @@
-"""Replay a recorded game from its tape, frame for frame, checking every frame against the tape (spec §10)."""
+"""Replay a recorded run from its tape, frame for frame, checking every frame against the tape (spec §10)."""
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +39,8 @@ class VerifyReport:
 def _answer(rec: dict, decision: int, applied: list[list[str]]) -> Answer:
     """Rebuild what the live screen was given from an answer record plus the buttons that were applied."""
     ok = rec["status"] == "ok"
-    reply = Reply(decision, tuple(frozenset(f) for f in applied), rec["say"] or "") if ok else None
+    reply = Reply(decision, tuple(frozenset(f) for f in applied), rec.get("why") or "",
+                  rec.get("to_partner") or "") if ok else None
     return Answer(rec["status"], reply, rec.get("raw"), rec.get("reason"), rec["seconds"], list(rec.get("discarded") or []))
 
 
@@ -51,7 +52,7 @@ def _model(reader: TapeReader, cfg: Config, records: list[dict]) -> ScreenModel:
         return SeatInfo(ai=s["player"], model=s.get("model") or "", effort=s.get("effort") or "", side=side,
                         character=s["character"])
 
-    return ScreenModel(meta["header_label"], tuple(meta["score"]), seat("P1"), seat("P2"), meta["fps"], "replay",
+    return ScreenModel(meta["header_label"], (0, 0), seat("P1"), seat("P2"), meta["fps"], "replay",
                        frames_per_decision=meta["frames_per_decision"])
 
 

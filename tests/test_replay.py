@@ -1,26 +1,33 @@
 import asyncio
+import dataclasses
 import json
 
 import pytest
 
-from referee.match import GameSpec, Seat, run_game
+from referee.menus import start_state_path
+from referee.run import RunSpec, Seat, run_run
 from referee.tape import TapeReader
 from replay.rerun import rerun, verify
+from tests.rom_states import fixture_state
 
 pytestmark = pytest.mark.rom
 
 
-def _spec(cfg, p2: str) -> GameSpec:
-    path = cfg.start_states / "start-scorpion-subzero.state"  # MK's: none exist, so this skips
+def _spec(cfg, p2: str) -> RunSpec:
+    path = start_state_path(cfg)
     if not path.exists():
         pytest.skip(f"{path.name} missing (make it with: uv run python -m referee boot)")
-    return GameSpec("replay-game", 1, 1, Seat("dummy-p1", "dummy:random:1", "scorpion"),
-                    Seat("dummy-p2", p2, "subzero"), path, "TEST", (0, 0))
+    return RunSpec("replay-run", 1, Seat("dummy-p1", "dummy:random:1", "bill"), Seat("dummy-p2", p2, "lance"), path,
+                   "TEST")
+
+
+def run_game(emu, spec, cfg, run_dir, screen=None, resume=False):
+    return run_run(emu, spec, cfg, run_dir, screen, resume)
 
 
 @pytest.fixture(scope="module")
 def recorded_game(emu, cfg, tmp_path_factory):
-    """A short game: random vs random:2 style play until P2 exits at decision 30 (the game pauses)."""
+    """A short run: random P1 vs P2 until P2 exits at decision 30 (the run pauses)."""
     d = tmp_path_factory.mktemp("recorded")
     asyncio.run(run_game(emu, _spec(cfg, "dummy:crash:30"), cfg, d))
     return d
@@ -58,7 +65,7 @@ def test_tampered_tape_detected(emu, cfg, recorded_game, tmp_path):
     path = tampered / "records.jsonl"
     recs = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
     target = next(r for r in recs if r["type"] == "decision" and r["decision"] == 5)
-    target["applied"]["P1"] = [["HK", "left"] for _ in target["applied"]["P1"]]  # a different move than was played
+    target["applied"]["P1"] = [["jump", "left"] for _ in target["applied"]["P1"]]  # a different move than was played
     path.write_text("".join(json.dumps(r) + "\n" for r in recs))
     rep = verify(tampered, cfg, emu)
     assert not rep.ok and rep.mismatch.frame_n >= target["frame_start"] + 1
@@ -106,3 +113,20 @@ def test_real_time_same_live_and_replay_across_a_pause(emu, cfg, tmp_path):
                 for f in rerun(game_dir, cfg, emu) if f.state["tape"]["frame_index"] == 0}
     assert len(replayed) >= 10 and replayed == {d: live[d] for d in replayed}
     assert replayed[max(replayed)] < 1.5 + replayed[5]  # the pause is not in it
+
+
+def test_replay_across_stage_clear(emu, cfg, tmp_path):
+    """A practice run from just before the stage 1 boss dies: the referee skips through the stage clear and the
+    stage 2 intro, and the replay still matches frame for frame."""
+    from referee.series import practice_state
+
+    start = tmp_path / "pre_stage1_clear.state"
+    start.write_bytes(fixture_state(cfg, emu, "pre_stage1_clear"))
+    spec = dataclasses.replace(practice_state(cfg, "dummy:random:7", "dummy:random:7", 1).next_run(), start_state=start)
+    run_dir = tmp_path / "s" / spec.run_id
+    res = asyncio.run(run_run(emu, spec, cfg, run_dir))
+    assert res.status == "complete" and res.stage >= 2
+    kinds = [r["type"] for r in TapeReader(run_dir).effective_records()]
+    assert "skip" in kinds
+    rep = verify(run_dir, cfg, emu)
+    assert rep.ok, rep.mismatch

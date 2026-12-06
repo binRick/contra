@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from referee.config import load_config
-from referee.tape import strip_sentences
+from referee.tape import strip_why
 
 Side = Literal["claude", "chatgpt"]
 SIDES = ("claude", "chatgpt")
@@ -57,12 +57,12 @@ def _workspace_toml(repo: Path) -> str:
 
 
 def add_training_tapes(dest: Path, training_tapes: list[Path]) -> None:
-    """Copy game tapes into dest/tapes/training/ with every say and raw answer removed."""
+    """Copy run tapes into dest/tapes/training/ through strip_why: no why or raw answer, the partner chat kept."""
     for tape in training_tapes:
         target = Path(dest) / "tapes" / "training" / Path(tape).name
         if target.exists():
             raise FileExistsError(f"{target} already exists")
-        strip_sentences(Path(tape), target)
+        strip_why(Path(tape), target)
 
 
 def make_workspace(repo: Path, side: Side, dest: Path, training_tapes: list[Path] = []) -> Path:

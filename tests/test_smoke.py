@@ -1,13 +1,13 @@
-"""End to end with dummy players: practice game -> tape -> replay verify -> video."""
+"""End to end with dummy players: practice run -> tape -> replay verify -> video."""
 import json
 import subprocess
 
 import pytest
 
-pytestmark = [pytest.mark.rom, pytest.mark.video, pytest.mark.skip(reason="ported in Task 7: needs Contra start state")]
+pytestmark = [pytest.mark.rom, pytest.mark.video]
 
 
-TIMEOUT_S = 900  # a dummy game plus a short render take about 80 s; a hang fails instead of stalling the suite
+TIMEOUT_S = 900  # a hang fails instead of stalling the suite
 
 
 def _run(args):
@@ -22,14 +22,15 @@ def _has_audio(path) -> bool:
 
 def test_smoke(tmp_path):
     r = _run(["-m", "referee", "practice", "--p1", "dummy:random:1", "--p2", "dummy:random:2",
-              "--games", "1", "--screen", "--out", str(tmp_path / "m")])
+              "--runs", "1", "--screen", "--out", str(tmp_path / "m")])
     assert r.returncode == 0, r.stdout + r.stderr
-    game = tmp_path / "m" / "practice-1"
-    assert json.loads((game / "result.json").read_text())["status"] == "complete"
+    assert "practice over: run1 game_over" in r.stdout, r.stdout
+    game = tmp_path / "m" / "run1"
+    assert json.loads((game / "result.json").read_text())["outcome"] == "game_over"
     v = _run(["-m", "replay", "verify", str(game)])
     assert v.returncode == 0, v.stdout + v.stderr
     out = tmp_path / "g.mp4"
-    # a short clip keeps the test quick; the full game renders the same way
+    # a short clip keeps the test quick; the full run renders the same way
     rr = _run(["-m", "replay", "render", str(game), "--out", str(out), "--from", "1", "--to", "20"])
     assert rr.returncode == 0, rr.stdout + rr.stderr
     assert out.exists() and _has_audio(out)

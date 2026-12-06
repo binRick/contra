@@ -174,10 +174,10 @@ def _training_meta(meta: dict) -> dict:
     return _no_paths(meta)
 
 
-def strip_sentences(src: Path, dst: Path) -> None:
-    """Copy a game folder as a training tape: no player-written text survives. Every answer's say, raw and discarded
-    lines are emptied, a reason that quotes the player is blanked, and logs/ is never copied. frames/ gets only the
-    screenshots of retained decisions."""
+def strip_why(src: Path, dst: Path) -> None:
+    """Copy a run folder as a training tape: no why survives. Every answer's why, raw and discarded lines are
+    emptied, a reason that quotes the player is blanked, and logs/ is never copied; to_partner is kept (both players
+    saw the partner chat live). frames/ gets only the screenshots of retained decisions."""
     src, dst = Path(src), Path(dst)
     dst.mkdir(parents=True, exist_ok=False)
     for name in _TRAINING_FILES:
@@ -196,7 +196,7 @@ def strip_sentences(src: Path, dst: Path) -> None:
     out = []
     for r in TapeReader(src)._raw_records():
         for ans in (r.get("answers") or {}).values():
-            for key in ("why", "to_partner", "raw"):
+            for key in ("why", "raw"):
                 if key in ans:
                     ans[key] = ""
             if "discarded" in ans:

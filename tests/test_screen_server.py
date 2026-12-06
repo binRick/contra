@@ -177,40 +177,38 @@ def test_boot_writes_to_its_own_states_not_the_official_ones(tmp_path):
     assert start_state_path(cfg).parent == tmp_path / "official"
 
 
-def test_game_started_builds_a_model_for_the_game(tmp_path):
+def test_game_started_builds_a_model_for_the_run(tmp_path):
+    from referee.run import RunSpec, Seat
+
     p = publisher(tmp_path)
     try:
-        seat = lambda player, ch: SimpleNamespace(player=player, spec="x", character=ch)
-        spec = SimpleNamespace(header_label="PRACTICE", score=(0, 2), p1=seat("dummy-a", "subzero"), p2=seat("chatgpt", "scorpion"))
+        spec = RunSpec("run1", 1, Seat("dummy-a", "x", "bill"), Seat("chatgpt", "y", "lance"), Path("s"), "PRACTICE · RUN 1")
         p.players = {"chatgpt": SimpleNamespace(ai="CHATGPT", model="m", effort="low")}
         p.game_started(spec)
         s = p.model.state()
-        assert s["header"]["label"] == "PRACTICE" and s["panels"]["left"]["ai"] == "DUMMY-A"
-        assert s["panels"]["right"]["model"] == "m" and s["panels"]["right"]["games_won"] == 2
+        assert s["header"]["label"] == "PRACTICE · RUN 1" and s["panels"]["left"]["ai"] == "DUMMY-A"
+        assert s["panels"]["right"]["model"] == "m" and s["panels"]["right"]["character"] == "lance"
     finally:
         p.close()
 
 
-def test_the_left_panel_is_each_game_s_p1_as_the_seats_swap(tmp_path):
+def test_the_left_panel_is_each_run_s_p1_as_the_seats_swap(tmp_path):
     import dataclasses
 
     from referee.config import load_config
-    from referee.match import GameResult
-    from referee.match import finals_state
+    from referee.run import RunResult
+    from referee.series import series_state
 
     cfg = load_config()
-    players = {k: dataclasses.replace(p, dir=cfg.root / "players" / k, run_as=f"mk{k}") for k, p in cfg.players.items()}
-    s = finals_state(dataclasses.replace(cfg, players=players), "players/claude", "players/chatgpt")
+    players = {k: dataclasses.replace(p, dir=cfg.root / "players" / k, run_as=f"contra{k}") for k, p in cfg.players.items()}
+    s = series_state(dataclasses.replace(cfg, players=players), "players/claude", "players/chatgpt")
     p = publisher(tmp_path)
     p.players = cfg.players
     try:
-        for _ in range(3):  # Claude (P1) wins set 1
-            g = s.next_game()
-            s.record(GameResult(g.game_id, "complete", "P1", ["P1", "P1"], 1, None, None), g)
-        g = s.next_game()
-        p.game_started(g)
+        s.record(RunResult("run1", "complete", "game_over", 1, 10, None, None))  # run 2: ChatGPT is P1
+        p.game_started(s.next_run())
         st = p.model.state()["panels"]
-        assert (st["left"]["ai"], st["left"]["side"], st["left"]["character"]) == (cfg.players["chatgpt"].ai, "P1", "scorpion")
-        assert (st["right"]["ai"], st["right"]["side"], st["right"]["games_won"]) == (cfg.players["claude"].ai, "P2", 0)
+        assert (st["left"]["ai"], st["left"]["side"], st["left"]["character"]) == (cfg.players["chatgpt"].ai, "P1", "bill")
+        assert (st["right"]["ai"], st["right"]["side"], st["right"]["character"]) == (cfg.players["claude"].ai, "P2", "lance")
     finally:
         p.close()

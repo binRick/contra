@@ -238,22 +238,21 @@ async def test_block_stops_at_stage_clear(emu, cfg, tmp_path, fixture_start, mon
 
 async def test_a_run_with_a_result_is_finished_on_resume(cfg, tmp_path, monkeypatch):
     """A crash after result.json is written but before run_over goes out: resume reads the result, plays nothing."""
-    import referee.match as match_mod
-    from referee.match import practice_state, run_match
+    import referee.series as series_mod
+    from referee.series import practice_state, run_series
 
-    game_dir = tmp_path / "practice-1"
-    game_dir.mkdir()
-    (game_dir / "meta.json").write_text("{}")
-    (game_dir / "result.json").write_text(json.dumps(asdict(
-        RunResult("practice-1", "complete", "game_over", 3, 7, None, None))))
+    run_dir = tmp_path / "run1"
+    run_dir.mkdir()
+    (run_dir / "meta.json").write_text("{}")
+    (run_dir / "result.json").write_text(json.dumps(asdict(
+        RunResult("run1", "complete", "game_over", 3, 7, None, None))))
 
     async def never(*a, **kw):
         pytest.fail("a scored run was played again")
 
-    monkeypatch.setattr(match_mod, "run_run", never)
-    s = await run_match(cfg, tmp_path, practice_state(cfg, "dummy:idle", "dummy:idle", 1, "bill", "lance"),
-                        emu=object())
-    assert s.games[0]["status"] == "complete" and s.next_game() is None
+    monkeypatch.setattr(series_mod, "run_run", never)
+    s = await run_series(cfg, tmp_path, practice_state(cfg, "dummy:idle", "dummy:idle", 1), emu=object())
+    assert s.runs[0]["status"] == "complete" and s.runs[0]["stage"] == 3 and s.next_run() is None
 
 
 async def test_players_get_screenshots_outside_the_tape(emu, cfg, tmp_path, monkeypatch):

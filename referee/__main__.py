@@ -1,4 +1,4 @@
-"""Referee command line: doctor, boot, shot, ramsearch, practice, match, resume, strip-sentences, workspace."""
+"""Referee command line: doctor, boot, shot, ramsearch, practice, series, resume, strip-why, workspace."""
 import hashlib
 import shutil
 import sys
@@ -73,35 +73,34 @@ def _screen(enabled: bool, port: int | None = None, fallback: bool = False):
     return screen
 
 
-def _report(state, match_dir: Path, screen_flag: bool) -> int:
-    """Print how a match ended; exit 2 with the way to resume when a game is paused."""
+def _report(state, series_dir: Path, screen_flag: bool) -> int:
+    """Print how a series ended; exit 2 with the way to resume when a run is paused."""
     paused = state.paused()
     if paused:
         who = paused.get("paused_player") or "no player"
-        print(f"PAUSED {paused['game_id']}: {paused.get('paused_reason')} (player: {who})")
-        print(f"resume with: uv run python -m referee resume {match_dir}" + (" --screen" if screen_flag else ""))
+        print(f"PAUSED {paused['run_id']}: {paused.get('paused_reason')} (player: {who})")
+        print(f"resume with: uv run python -m referee resume {series_dir}" + (" --screen" if screen_flag else ""))
         return 2
-    sc = state.score()
-    a, b = sc["entrants"]
-    print(f"match over. sets {a} {sc['sets'][0]}-{sc['sets'][1]} {b}; "
-          f"games in the last set {a} {sc['games_in_set'][0]}-{sc['games_in_set'][1]} {b}")
+    seat = (lambda r: f" ({r['p1']} as P1)") if state.kind == "series" else (lambda r: "")
+    runs = "; ".join(f"{r['run_id']}{seat(r)} {r['outcome']} on stage {r['stage']}" for r in state.runs)
+    print(f"{state.kind} over: {runs}")
     return 0
 
 
-def _run(coro_fn, cfg, match_dir: Path, screen, *args) -> int:
+def _run(coro_fn, cfg, series_dir: Path, screen, *args) -> int:
     import asyncio
 
     from referee.player import StalePlayerError
 
     try:
-        state = asyncio.run(coro_fn(cfg, match_dir, *args, screen))
+        state = asyncio.run(coro_fn(cfg, series_dir, *args, screen))
     except StalePlayerError as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
     finally:
         if screen is not None:
             screen.close()
-    return _report(state, match_dir, screen is not None)
+    return _report(state, series_dir, screen is not None)
 
 
 def _stamp() -> str:
@@ -110,67 +109,63 @@ def _stamp() -> str:
     return time.strftime("%Y%m%d-%H%M%S")
 
 
-def match_cli(kind: str, argv: list[str]) -> int:
+def series_cli(kind: str, argv: list[str]) -> int:
     import argparse
 
-    from referee.match import finals_state, practice_state, verify_finals_shots_root
+    from referee.menus import start_state_path
+    from referee.series import SERIES_FILE, practice_state, run_series, series_state, verify_series_shots_root
 
     ap = argparse.ArgumentParser(prog=f"python -m referee {kind}")
     if kind == "practice":
         ap.add_argument("--p1", required=True)
         ap.add_argument("--p2", required=True)
-    else:  # the finals name the entrants; each game's seats follow from the set (and the decider's coin flip)
+    else:  # the series names the entrants; each run's seats follow from its number
         ap.add_argument("--claude", required=True, help="Claude's player folder ([players.claude] in contra.toml)")
         ap.add_argument("--chatgpt", required=True, help="ChatGPT's player folder ([players.chatgpt] in contra.toml)")
+    ap.add_argument("--runs", type=int, default=1 if kind == "practice" else 2)
     ap.add_argument("--screen", action="store_true")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--port", type=int, help="screen port (default: contra.toml's, or a free one if that is busy; 0: free)")
-    if kind == "practice":
-        ap.add_argument("--games", type=int, default=1)
-        ap.add_argument("--p1-char", default="scorpion")
-        ap.add_argument("--p2-char", default="subzero")
     a = ap.parse_args(argv)
     cfg = load_config()
-    out = (a.out.expanduser() if a.out else cfg.tapes_dir / f"{'practice' if kind == 'practice' else 'finals'}-{_stamp()}").resolve()
-    if (out / "match.json").exists():
-        print(f"{out} already holds a match; resume it instead", file=sys.stderr)
+    out = (a.out.expanduser() if a.out else cfg.tapes_dir / f"{kind}-{_stamp()}").resolve()
+    if (out / SERIES_FILE).exists():
+        print(f"{out} already holds a series; resume it instead", file=sys.stderr)
         return 1
     try:
-        state = (practice_state(cfg, a.p1, a.p2, a.games, a.p1_char, a.p2_char) if kind == "practice"
-                 else finals_state(cfg, a.claude, a.chatgpt))
-        if kind != "practice":
-            verify_finals_shots_root(cfg, out)
-    except ValueError as e:  # wrong finals entrants or screenshot root, or a practice pairing with no start state
+        if not start_state_path(cfg).exists():
+            raise ValueError(f"no start state {start_state_path(cfg)} (make it with: uv run python -m referee boot)")
+        if kind == "practice":
+            state = practice_state(cfg, a.p1, a.p2, a.runs)
+        else:
+            state = series_state(cfg, a.claude, a.chatgpt, a.runs)
+            verify_series_shots_root(cfg, out)
+    except ValueError as e:  # wrong entrants, an odd series, a bad screenshot root or no start state
         print(f"refused: {e}", file=sys.stderr)
         return 1
-    from referee.match import run_match
-
-    return _run(run_match, cfg, out, _screen(a.screen, a.port, fallback=kind == "practice"), state)
+    return _run(run_series, cfg, out, _screen(a.screen, a.port, fallback=kind == "practice"), state)
 
 
 def resume_cli(argv: list[str]) -> int:
     import argparse
 
-    from referee.match import resume_match
+    from referee.series import SeriesState, resume_series, verify_series_entrants, verify_series_shots_root
 
     ap = argparse.ArgumentParser(prog="python -m referee resume")
-    ap.add_argument("match_dir", type=Path)
+    ap.add_argument("series_dir", type=Path)
     ap.add_argument("--screen", action="store_true")
     ap.add_argument("--port", type=int, help="screen port (default: contra.toml's; 0: a free one)")
     a = ap.parse_args(argv)
-    from referee.match import (EntrantError, MatchFormatError, MatchState, ShotsRootError, verify_finals_entrants,
-                               verify_finals_shots_root)
-
-    cfg, match_dir = load_config(), a.match_dir.expanduser().resolve()
+    cfg, series_dir = load_config(), a.series_dir.expanduser().resolve()
     try:
-        state = MatchState.load(cfg, match_dir)
-        if state.kind == "finals":
-            verify_finals_entrants(cfg, state.specs["claude"], state.specs["chatgpt"])
-            verify_finals_shots_root(cfg, match_dir)
-    except (EntrantError, MatchFormatError, ShotsRootError) as e:
+        state = SeriesState.load(cfg, series_dir)
+        if state.kind == "series":
+            verify_series_entrants(cfg, state.specs["claude"], state.specs["chatgpt"])
+            verify_series_shots_root(cfg, series_dir)
+    except (ValueError, OSError) as e:  # wrong entrants or screenshot root, or no series.json this referee reads
         print(f"refused: {e}", file=sys.stderr)
         return 1
-    return _run(resume_match, cfg, match_dir, _screen(a.screen, a.port, fallback=state.kind == "practice"))
+    return _run(resume_series, cfg, series_dir, _screen(a.screen, a.port, fallback=state.kind == "practice"))
 
 
 def workspace_cli(argv: list[str]) -> int:
@@ -181,7 +176,7 @@ def workspace_cli(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m referee workspace")
     ap.add_argument("--side", required=True, choices=SIDES)
     ap.add_argument("--dest", required=True, type=Path)
-    ap.add_argument("--tapes", nargs="*", type=Path, default=[], help="game tapes to copy in with the sentences removed")
+    ap.add_argument("--tapes", nargs="*", type=Path, default=[], help="run tapes to copy in through strip-why")
     a = ap.parse_args(argv)
     dest = a.dest.expanduser().resolve()
     if (dest / "BRIEF.md").exists():  # an existing workspace: only add tapes, never touch the player's work
@@ -217,17 +212,17 @@ def main(argv: list[str]) -> int:
         from referee.devtools import ramsearch
 
         return ramsearch(argv[1:])
-    if argv[:1] in (["practice"], ["match"]):
-        return match_cli(argv[0], argv[1:])
+    if argv[:1] in (["practice"], ["series"]):
+        return series_cli(argv[0], argv[1:])
     if argv[:1] == ["resume"]:
         return resume_cli(argv[1:])
-    if argv[:1] == ["strip-sentences"] and len(argv) == 3:
-        from referee.tape import strip_sentences
+    if argv[:1] == ["strip-why"] and len(argv) == 3:
+        from referee.tape import strip_why
 
-        strip_sentences(Path(argv[1]), Path(argv[2]))
+        strip_why(Path(argv[1]), Path(argv[2]))
         return 0
-    print("usage: python -m referee doctor | boot | shot ... | ramsearch ... | practice ... | match ... | resume DIR "
-          "| strip-sentences SRC DST | workspace ...", file=sys.stderr)
+    print("usage: python -m referee doctor | boot | shot ... | ramsearch ... | practice ... | series ... | resume DIR "
+          "| strip-why SRC DST | workspace ...", file=sys.stderr)
     return 2
 
 

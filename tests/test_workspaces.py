@@ -55,18 +55,19 @@ def test_workspace_refuses_a_used_folder(tmp_path):
         make_workspace(REPO, "claude", tmp_path / "ws")
 
 
-def test_workspace_training_tapes_are_stripped(tmp_path):
+def test_workspace_training_tapes_go_through_strip_why(tmp_path):
     tape = tmp_path / "game"
     w = TapeWriter(tape, {"game_id": "g"})
     w.write_start_state(b"state")
-    ans = {"status": "ok", "seconds": 1.0, "raw": "RAW TEXT", "why": "A sentence.", "reason": None, "discarded": []}
+    ans = {"status": "ok", "seconds": 1.0, "raw": "RAW TEXT", "why": "A sentence.", "to_partner": "Left!",
+           "reason": None, "discarded": []}
     w.append({"type": "decision", "decision": 1, "answers": {"P1": ans, "P2": dict(ans)}, "frame_hashes": ["h"]})
     ws = make_workspace(REPO, "claude", tmp_path / "ws", [tape])
     copied = ws / "tapes/training/game"
     assert (copied / "start.state").read_bytes() == b"state"
     records = [json.loads(l) for l in (copied / "records.jsonl").read_text().splitlines()]
     answers = [a for r in records for a in r["answers"].values()]
-    assert answers and all(a["why"] == "" and a["raw"] == "" for a in answers)
+    assert answers and all(a["why"] == "" and a["raw"] == "" and a["to_partner"] == "Left!" for a in answers)
     assert "A sentence" not in (copied / "records.jsonl").read_text()
     assert "A sentence" in (tape / "records.jsonl").read_text()  # the source is untouched
 

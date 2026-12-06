@@ -193,9 +193,10 @@ def _seat_info(seat, side: str, players: dict[str, PlayerInfo]) -> SeatInfo:
 class Publisher:
     """A ScreenSink: feeds a ScreenModel and pushes what changes to the browsers. Every call returns at once.
 
-    game_started(spec, real_time_ms) is an extra, optional hook (run_game calls it when the sink has it) that starts a
-    fresh model for the game, so the header, seats and stats are right for each game of a match. real_time_ms is the
-    REAL TIME the game already had before a resume (0 for a new game).
+    game_started(spec, real_time_ms) is an extra, optional hook (run_run calls it with its RunSpec when the sink has it)
+    that starts a fresh model for the run, so the header, seats and stats are right for each run of a series (a co-op
+    run has no score: the header shows 0-0). real_time_ms is the REAL TIME the run already
+    had before a resume (0 for a new run).
     """
 
     def __init__(self, model: ScreenModel, server: ScreenServer, players: dict[str, PlayerInfo] | None = None,
@@ -215,7 +216,7 @@ class Publisher:
 
     def game_started(self, spec, real_time_ms: int = 0) -> None:
         with self._lock:
-            self.model = ScreenModel(spec.header_label, spec.score, _seat_info(spec.p1, "P1", self.players),
+            self.model = ScreenModel(spec.header_label, (0, 0), _seat_info(spec.p1, "P1", self.players),
                                      _seat_info(spec.p2, "P2", self.players), self.fps, self.mode,
                                      real_time_ms=real_time_ms)
         self._push_state()

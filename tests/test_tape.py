@@ -4,7 +4,7 @@ import zlib
 import pytest
 
 from referee.player import player_command
-from referee.tape import TapeReader, TapeWriter, strip_sentences
+from referee.tape import TapeReader, TapeWriter, strip_why
 
 H = ["h%d" % i for i in range(12)]
 
@@ -16,7 +16,8 @@ def writer(tmp_path):
 
 
 def dec(d, full=True, say="hello"):
-    ans = {s: {"status": "ok", "seconds": 1.5, "raw": "{raw}", "why": say, "reason": None, "discarded": []} for s in ("P1", "P2")}
+    ans = {s: {"status": "ok", "seconds": 1.5, "raw": "{raw}", "why": say, "to_partner": f"{s} says {d}",
+              "reason": None, "discarded": []} for s in ("P1", "P2")}
     r = {"type": "decision", "decision": d, "frame_start": d * 12, "facts": {"x": 1}, "answers": ans,
          "screenshot": f"frames/{d:06d}.png",
          "applied": {"P1": [["left"]] * 12, "P2": [["fire", d % 5 and "up" or "down"]] * 12}}
@@ -118,7 +119,7 @@ def test_screenshot_and_result(tmp_path):
     assert TapeReader(tmp_path).result() == {"winner": "P1"}
 
 
-def test_strip_sentences(tmp_path):
+def test_strip_why(tmp_path):
     src, dst = tmp_path / "src", tmp_path / "dst"
     w = TapeWriter(src, {"game": 1})
     w.write_start_state(b"S")
@@ -126,7 +127,7 @@ def test_strip_sentences(tmp_path):
     w.write_screenshot(3, b"voided")  # left by a voided decision: never exported
     add(w, "skip", "d1", "d2", "rollback:1", "d2")
     w.write_screenshot(2, b"png2")
-    strip_sentences(src, dst)
+    strip_why(src, dst)
     assert (dst / "frames" / "000001.png").read_bytes() == b"png" and (dst / "start.state").read_bytes() == b"S"
     assert sorted(p.name for p in (dst / "frames").iterdir()) == ["000001.png", "000002.png"]
     a = [json.loads(l) for l in (src / "records.jsonl").read_text().splitlines()]
@@ -139,9 +140,44 @@ def test_strip_sentences(tmp_path):
             ans["why"] = ans["raw"] = ""
     assert a == b
     assert any(x["type"] == "rollback" for x in b)
+    assert [ans["to_partner"] for x in b for ans in x.get("answers", {}).values()] == \
+        ["P1 says 1", "P2 says 1", "P1 says 2", "P2 says 2", "P1 says 2", "P2 says 2"]
 
 
-def test_strip_sentences_leaves_no_player_text_anywhere(tmp_path):
+def _strings(obj):
+    if isinstance(obj, dict):
+        for v in obj.values():
+            yield from _strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _strings(v)
+    elif isinstance(obj, str):
+        yield obj
+
+
+def test_strip_why_keeps_every_to_partner_and_no_why(tmp_path):
+    """Training tapes keep the partner chat (both players saw it live) but no why, anywhere in any string."""
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    w = TapeWriter(src, {"game": 1}, start_state=b"S")
+    talk = {}
+    for d in range(1, 6):
+        answers = {}
+        for s in ("P1", "P2"):
+            why = f"WHY-{s}-{d}"
+            to_partner = f"cover me {s} {d}" if d % 2 else ""
+            raw = json.dumps({"decision": d, "frames": [], "why": why, "to_partner": to_partner})
+            answers[s] = {"status": "ok", "seconds": 1.0, "raw": raw, "why": why, "to_partner": to_partner,
+                          "reason": None, "discarded": [raw]}
+            talk[(d, s)] = to_partner
+        w.append({"type": "decision", "decision": d, "frame_hashes": H, "answers": answers})
+    strip_why(src, dst)
+    recs = [json.loads(l) for l in (dst / "records.jsonl").read_text().splitlines()]
+    assert {(r["decision"], s): a["to_partner"] for r in recs for s, a in r["answers"].items()} == talk
+    assert not [x for r in recs for x in _strings(r) if "WHY-" in x]
+    assert "WHY-" not in "".join(p.read_text(errors="ignore") for p in dst.rglob("*") if p.is_file())
+
+
+def test_strip_why_leaves_no_player_text_anywhere(tmp_path):
     """logs/, late lines, error replies and unknown button names all quote the player; none of it may survive."""
     secrets = ["SECRET-SAY", "SECRET-RAW", "SECRET-LATE", "SECRET-ERROR", "SECRET-BUTTON", "SECRET-STDERR"]
     src, dst = tmp_path / "src", tmp_path / "dst"
@@ -164,7 +200,7 @@ def test_strip_sentences_leaves_no_player_text_anywhere(tmp_path):
     w.append({"type": "pause", "reason": "P2 down: exit:3", "player": "P2", "decision": 4,
               "answers": {"P1": ans("ok", None, [late_line]), "P2": ans("down", "exit:3")}})
     w.write_result({"status": "complete"})
-    strip_sentences(src, dst)
+    strip_why(src, dst)
 
     assert not (dst / "logs").exists()
     assert (dst / "frames" / "000001.png").read_bytes() == b"png" and (dst / "result.json").exists()
@@ -188,7 +224,7 @@ def test_training_meta_names_no_executable_or_operator_path(tmp_path):
                              "character": "subzero", "model": None, "effort": None}},
             "note": "~/mk-operator/tapes", "elsewhere": "see /home/op/x"}
     TapeWriter(src, meta, start_state=b"S")
-    strip_sentences(src, dst)
+    strip_why(src, dst)
     out = json.loads((dst / "meta.json").read_text())
     text = (dst / "meta.json").read_text()
     assert "spec" not in out["seats"]["P1"] and "spec" not in out["seats"]["P2"]
