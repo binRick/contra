@@ -37,3 +37,9 @@ Codex reproduced two narrower pipe-reader races in both seats: EOF stamped befor
 Mini's targeted second-pass recheck completed with 165 passed and one account-dependent check skipped. It includes player timing, decision close, stats, series, ROM facts, screen server and the corrected run-as mock.
 
 Third-pass verification: all 95 player-process and decision-close tests passed, including all four real-pipe EOF scenarios. Both refreshed player workspace revision checks again passed.
+
+## Re-review of 592be1c
+
+Codex independently passed all four EOF regressions and accepted the late-answer correction, but found the alternative acceptance path after `_settle()` supplied the last answer. The final refactor routes every complete answer pair through the same reader settlement and down-time recomputation. A two-closure real-pipe regression forces the formerly separate path for both seat orders.
+
+Final decision-close suite: 18 passed, including both two-closure seat orders. Both workspace revision comparisons passed after refresh.

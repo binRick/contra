@@ -336,30 +336,25 @@ class _Run:
         try:
             await asyncio.sleep(0)  # both asks dispatch before anything is judged
             while True:
-                observed = time.monotonic()
-                await asyncio.gather(*(p.caught_up(observed) for p in self.players.values()))
-                for p in self.players.values():
-                    p.sync()
+                await self._sync_readers(time.monotonic())
                 answers = {s: t.result() for s, t in tasks.items() if t.done()}
-                if len(answers) == len(SIDES):
-                    closing = max(self._closes_at(s, a, self._down_times(answers)) for s, a in answers.items())
-                    await asyncio.gather(*(p.caught_up(closing) for p in self.players.values()))
-                    for p in self.players.values():
-                        p.sync()
                 downs = self._down_times(answers)
                 if downs:
+                    await self._sync_readers(min(downs.values()))
+                    downs = self._down_times(answers)
                     cutoff = min(downs.values())
                     for s in SIDES:
                         if s not in answers and (a := await self._settle(s, tasks[s], cutoff)) is not None:
                             answers[s] = a
+                if len(answers) == len(SIDES):
+                    # Every acceptance path, including a final answer supplied by _settle, meets here.
+                    closed = max(self._closes_at(s, a, self._down_times(answers)) for s, a in answers.items())
+                    await self._sync_readers(closed)
                     downs = self._down_times(answers)
-                    if len(answers) == len(SIDES):
-                        closed = max(self._closes_at(s, a, downs) for s, a in answers.items())
-                        void = any(not a.delivered for a in answers.values()) or any(t <= closed for t in downs.values())
-                    else:
-                        void = True  # a side was still being waited for when the first down came
-                    if not void:
-                        return answers, {}  # every down came after the close: the decision stands
+                    closed = max(self._closes_at(s, a, downs) for s, a in answers.items())
+                    if all(a.delivered for a in answers.values()) and not any(t <= closed for t in downs.values()):
+                        return answers, {}
+                if downs:
                     reasons = {}
                     for s in SIDES:
                         if s in downs:
@@ -368,14 +363,17 @@ class _Run:
                                 else await self.players[s].down_reason()
                             reasons[s] = f"{s} down: {why}"
                     return answers, reasons
-                if len(answers) == len(SIDES):
-                    return answers, {}
                 await asyncio.wait([t for t in (*tasks.values(), *watch) if not t.done()],
                                    return_when=asyncio.FIRST_COMPLETED)
         finally:
             for t in (*tasks.values(), *watch):
                 t.cancel()
             await asyncio.gather(*tasks.values(), *watch, return_exceptions=True)
+
+    async def _sync_readers(self, until: float) -> None:
+        await asyncio.gather(*(p.caught_up(until) for p in self.players.values()))
+        for p in self.players.values():
+            p.sync()
 
     def _down_times(self, answers: dict[str, Answer]) -> dict[str, float]:
         """{side: the monotonic moment it went down} for the sides that are down: an error signal (at its receipt),
