@@ -3,6 +3,12 @@
 Everything is read from the tape's effective (non-voided) records. Players are keyed by the AI in the seat
 (meta.json seats), never by P1/P2, so a series that swaps seats still adds up per AI. Facts in a decision record are
 the ones the players saw when asked, i.e. the state at the start of the decision.
+
+Events between two decisions (a death, a kill, a pickup, a stolen life) are counted at the later decision and land in
+that decision's stage, so the per-stage counts add up to the run's. A death (died()) is a commando going from alive to
+dying, respawning or out. "down" counts the pause records naming the AI's seat (a player down after too many failed
+answers in a row, or lost); they are read from the raw tape, since a resume voids them. Continues are not applicable:
+a run ends at its first game over, so no run ever uses one.
 """
 import json
 import re
@@ -30,6 +36,7 @@ def _has_phrase(text: str, phrases) -> bool:
 
 
 def _percentile(xs: list[float], q: float) -> float | None:
+    """Nearest-rank percentile (no interpolation): the value at index int(q * n) of the sorted list."""
     if not xs:
         return None
     s = sorted(xs)
@@ -82,11 +89,12 @@ def _dirs(frame: list[str]) -> tuple:
 
 def _talk(msgs: list[tuple[int, str]], partner_msgs: list[tuple[int, str]], partner_ai: str, whys: list[str]) -> dict:
     partner_ai = partner_ai.lower()
-    t = {"messages": len(msgs), "words": 0, "questions": 0, "addresses_partner": 0, "mentions_partner_words": 0,
+    t = {"messages": len(msgs), "sentences": 0, "words": 0, "questions": 0, "addresses_partner": 0, "mentions_partner_words": 0,
          "apologies": 0, "blame": 0, "why_words_mean": round(mean(len(_words(w)) for w in whys), 2) if whys else None}
     for d, text in msgs:
         ws = _words(text)
         t["words"] += len(ws)
+        t["sentences"] += sum(1 for s in re.split(r"[.!?]+", text) if s.strip())
         t["questions"] += "?" in text
         t["addresses_partner"] += bool(partner_ai in text.lower() or "you" in ws or "your" in ws)
         t["apologies"] += _has_phrase(text, APOLOGIES)
@@ -99,7 +107,9 @@ def _talk(msgs: list[tuple[int, str]], partner_msgs: list[tuple[int, str]], part
 
 
 def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s: float, final: bool,
-                  outcome: str | None) -> dict:
+                  outcome: str | None, lo: int = 0, hi: int | None = None) -> dict:
+    """Stats over decisions[lo:hi]; the decision before lo still serves as the previous one for its events."""
+    hi = len(decisions) if hi is None else hi
     other = "P2" if side == "P1" else "P1"
     me, you = side.lower(), other.lower()
     deaths, weapons, pickups = [], {}, 0
@@ -110,9 +120,10 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
     frames = {"fire": 0, "jump": 0, "forward": 0, "back": 0, "crouch": 0, "idle": 0}
     total_frames = ok_replies = repeats = changes = 0
     prev_plan = None
-    prev = None
+    prev = decisions[lo - 1] if lo > 0 else None
     msgs, pmsgs = [], []
-    for i, r in enumerate(decisions):
+    for i in range(lo, hi):
+        r = decisions[i]
         f = r["facts"]
         c, o, stage = f[me], f[you], r["stage"]
         if prev is not None:
@@ -160,17 +171,17 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
         if t := (r["answers"].get(other) or {}).get("to_partner"):
             pmsgs.append((r["decision"], t))
         prev = r
-    if final and outcome == "game_over" and decisions:
-        last = decisions[-1]
+    if final and outcome == "game_over" and hi > lo:
+        last = decisions[hi - 1]
         if last["facts"][me]["state"] == "alive" and last["facts"][me]["lives"] == 0:
             # the killing blow lands during the last decision, after the facts it recorded
             deaths.append({"decision": last["decision"], "stage": last["stage"], "scroll": last["facts"]["scroll"]})
     return {
-        "deaths": deaths, "score": decisions[-1]["facts"][me]["score"] if decisions else 0, "kills_est": kills,
+        "deaths": deaths, "score": decisions[hi - 1]["facts"][me]["score"] if hi > lo else 0, "kills_est": kills,
         "lives_stolen": stolen, "weapons": weapons, "pickups": pickups,
         "lead_share": round(lead / playing, 4) if playing else None, "think": _think(think),
         "think_under_pressure": {"median": _median(pressure)}, "think_quiet": {"median": _median(quiet)},
-        "late": late, "broken": broken, "broken_reasons": broken_reasons,
+        "decisions_answered": ok_replies, "late": late, "broken": broken, "broken_reasons": broken_reasons,
         "replies_per_game_minute": round(ok_replies / (game_s / 60), 3) if game_s else None,
         "buttons": {k: round(v / total_frames, 4) if total_frames else None for k, v in frames.items()},
         "plan_repeat_share": round(repeats / ok_replies, 4) if ok_replies else None,
@@ -179,9 +190,17 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
     }
 
 
-def _players(decisions: list[dict], keys: dict, meta: dict, game_s: float, final: bool, outcome) -> dict:
+def _players(decisions: list[dict], keys: dict, meta: dict, game_s: float, final: bool, outcome,
+             lo: int = 0, hi: int | None = None, pauses: list[dict] | None = None) -> dict:
     fps, fpd = meta.get("fps") or 60.0, meta.get("frames_per_decision") or 12
-    raw = {s: _player_stats(s, decisions, fps, fpd, game_s, final, outcome) for s in SIDES}
+    raw = {s: _player_stats(s, decisions, fps, fpd, game_s, final, outcome, lo, hi) for s in SIDES}
+    if pauses is not None:
+        for s in SIDES:
+            reasons: dict[str, int] = {}
+            for p in pauses:
+                if s in (p.get("player") or "").split(","):
+                    reasons[p.get("reason") or ""] = reasons.get(p.get("reason") or "", 0) + 1
+            raw[s]["down"], raw[s]["down_reasons"] = sum(reasons.values()), reasons
     msgs = {s: raw[s].pop("_msgs") for s in SIDES}
     out = {}
     for s in SIDES:
@@ -208,18 +227,23 @@ def build_report(run_dir: Path) -> dict:
 
     game_s = secs(recs)
     stages = []
-    for n in sorted({r["stage"] for r in decisions}):
-        sub = [r for r in decisions if r["stage"] == n]
-        sub_s = secs(sub)
-        stages.append({"stage": n, "game_seconds": round(sub_s, 3),
-                       "players": _players(sub, keys, meta, sub_s, sub[-1] is decisions[-1], outcome)})
+    i = 0
+    while i < len(decisions):  # runs of decisions in one stage, in tape order
+        j = i
+        while j < len(decisions) and decisions[j]["stage"] == decisions[i]["stage"]:
+            j += 1
+        sub_s = secs(decisions[i:j])
+        stages.append({"stage": decisions[i]["stage"], "game_seconds": round(sub_s, 3),
+                       "players": _players(decisions, keys, meta, sub_s, j == len(decisions), outcome, i, j)})
+        i = j
+    pauses = [r for r in reader._raw_records() if r["type"] == "pause" and r.get("player")]
     return {
         "run_id": meta.get("run_id"), "outcome": outcome,
         "stage_reached": result["stage"] if result else (decisions[-1]["stage"] if decisions else None),
         "decisions": len(decisions), "game_seconds": round(game_s, 3),
         "real_seconds": round(sum(r["wall_done"] - r["wall_asked"] for r in decisions
                                   if "wall_done" in r and "wall_asked" in r) / 1000, 3),
-        "players": _players(decisions, keys, meta, game_s, True, outcome), "stages": stages,
+        "players": _players(decisions, keys, meta, game_s, True, outcome, pauses=pauses), "stages": stages,
     }
 
 

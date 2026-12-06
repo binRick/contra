@@ -150,3 +150,25 @@ def test_per_stage_split_and_write_report(tmp_path):
     r = json.loads(path.read_text())
     assert [s["stage"] for s in r["stages"]] == [1, 2] and r["stages"][1]["game_seconds"] == 24 / FPS
     assert len(r["stages"][1]["players"]["claude"]["deaths"]) == 1 and r["stages"][0]["players"]["claude"]["deaths"] == []
+
+
+def test_death_across_stage_boundary_counts_in_one_stage(tmp_path):
+    r = rep(tmp_path, [dec(1), dec(2), dec(3, stage=2, p1=cmd(state="dying")), dec(4, stage=2)])
+    per_stage = [len(s["players"]["claude"]["deaths"]) for s in r["stages"]]
+    assert per_stage == [0, 1] and sum(per_stage) == len(r["players"]["claude"]["deaths"]) == 1
+
+
+def test_down_counts_from_pause_records_even_when_voided(tmp_path):
+    recs = [dec(1), {"type": "pause", "reason": "P1 down: 10 failed answers in a row", "player": "P1"},
+            {"type": "rollback", "to_decision": 1, "reason": "resume"}, dec(2),
+            {"type": "pause", "reason": "lost", "player": "P1,P2"}, {"type": "pause", "reason": "stuck", "player": None}]
+    p = rep(tmp_path, recs)["players"]
+    assert p["claude"]["down"] == 2 and p["claude"]["down_reasons"] == {"P1 down: 10 failed answers in a row": 1, "lost": 1}
+    assert p["chatgpt"]["down"] == 1 and p["chatgpt"]["down_reasons"] == {"lost": 1}
+
+
+def test_decisions_answered_and_sentences(tmp_path):
+    r = rep(tmp_path, [dec(1, a1=ans(to_partner="Cover me. Going right! ok?")), dec(2, a1=ans(status="late")),
+                       dec(3, a1=ans(status="broken", reason="json"))])
+    c = r["players"]["claude"]
+    assert c["decisions_answered"] == 1 and c["talk"]["sentences"] == 3

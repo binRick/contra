@@ -65,3 +65,9 @@ def test_ids_stable(tmp_path):
     t = tape(tmp_path, recs)
     a, b = find_moments(t), find_moments(t)
     assert [m["id"] for m in a] == [m["id"] for m in b] and len({m["id"] for m in a}) == 2
+
+
+def test_one_ai_in_both_seats_gets_seat_suffixed_names(tmp_path):
+    recs = quiet(1, 4) + [dec(5, p1=cmd(state="dying"))] + quiet(6, 10)
+    (m,) = find_moments(tape(tmp_path, recs, seats=("claude", "claude")))
+    assert m["players"] == ["claude#P1"]

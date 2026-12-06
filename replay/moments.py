@@ -67,6 +67,8 @@ def find_moments(run_dir: Path) -> list[dict]:
     meta = reader.meta
     decisions = [r for r in reader.effective_records() if r["type"] == "decision"]
     keys = {s: meta["seats"][s]["player"] for s in SIDES}
+    if keys["P1"] == keys["P2"]:  # one AI in both seats: names as in report.json
+        keys = {s: f"{keys[s]}#{s}" for s in SIDES}
     msgs = _messages(decisions, keys)
     stage_of = {r["decision"]: r["stage"] for r in decisions}
     lo, hi = (decisions[0]["decision"], decisions[-1]["decision"]) if decisions else (0, 0)
