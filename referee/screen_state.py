@@ -1,4 +1,4 @@
-"""ScreenState v1: what the broadcast screen draws, as a pure function of the referee's events.
+"""ScreenState v2: what the co-op broadcast screen draws, as a pure function of the referee's events.
 
 No I/O and no clock reads: callers pass wall_ms, so a replay fed the same events gives the same states as the live run.
 
@@ -11,12 +11,14 @@ from dataclasses import dataclass
 
 from referee.buttons import GAME_BUTTONS
 from referee.player import Answer
+from replay.stats import ahead, died, scored
 
 SPARK_MAX = 36
 PREVIOUS_MAX = 2
 SIDES = ("P1", "P2")
-COLORS = {"scorpion": "#ff8a2a", "subzero": "#4ea8ff"}
-LABELS = {"scorpion": "SCORPION", "subzero": "SUB-ZERO"}
+COLORS = {"bill": "#4ea8ff", "lance": "#ff5a5a"}
+LABELS = {"bill": "BILL", "lance": "LANCE"}
+TAGLINE = "Every button pressed by an AI · they can talk to each other"
 FALLBACK_COLOR = "#aaaaaa"
 
 
@@ -45,6 +47,22 @@ class _Side:
         self.spark: list[float] = []
         self.ok_seconds: list[float] = []
         self.total = self.late = self.broken = 0
+        # Run stats, same definitions as replay/stats.py, fed one decision's facts at a time.
+        self.deaths = self.kills = self.score = self.lead = self.playing = 0
+        self.last_facts: dict | None = None
+
+    def facts(self, me: dict, you: dict, stage: int, phase: str) -> None:
+        if self.last_facts is not None:
+            self.deaths += died(self.last_facts, me)
+            self.kills += scored(self.last_facts, me)
+        if phase == "playing":
+            self.playing += 1
+            self.lead += ahead(me, you, stage)
+        self.score, self.last_facts = me["score"], me
+
+    def run_stats(self) -> dict:
+        return {"deaths": self.deaths, "score": self.score, "kills_est": self.kills,
+                "lead_share": round(self.lead / self.playing, 4) if self.playing else None}
 
     def asked(self, wall_ms: int) -> None:
         self.pending_since_ms = wall_ms
@@ -54,8 +72,8 @@ class _Side:
         status = a.status if a.status in ("ok", "late") else "broken"
         if self.current is not None:
             self.previous = ([self.current] + self.previous)[:PREVIOUS_MAX]
-        say = a.reply.why if status == "ok" and a.reply else ""
-        self.current = {"decision": decision, "say": say, "seconds": a.seconds, "status": status}
+        why = a.reply.why if status == "ok" and a.reply else ""
+        self.current = {"decision": decision, "why": why, "seconds": a.seconds, "status": status}
         self.plan = [_ordered(f) for f in a.reply.frames] if status == "ok" else [[] for _ in range(n_frames)]
         self.plan_status = status
         self.pending_since_ms = None
@@ -68,12 +86,12 @@ class _Side:
         else:
             self.broken += 1
 
-    def panel(self, games_won: int) -> dict:
+    def panel(self) -> dict:
         s, ch = self.seat, self.seat.character
         return {
             "ai": s.ai, "model": s.model, "effort": s.effort, "side": s.side, "character": ch,
-            "character_label": LABELS.get(ch, ch.upper()), "color": COLORS.get(ch, FALLBACK_COLOR),
-            "games_won": games_won, "current": dict(self.current) if self.current else None,
+            "character_label": LABELS.get(ch.lower(), ch.upper()), "color": COLORS.get(ch.lower(), FALLBACK_COLOR),
+            "current": dict(self.current) if self.current else None,
             "previous": [dict(p) for p in self.previous], "holding": list(self.holding),
             "plan": [list(f) for f in self.plan], "plan_status": self.plan_status,
             "pending_since_ms": self.pending_since_ms, "spark": list(self.spark),
@@ -99,10 +117,13 @@ def tape_real_time_ms(records: list[dict]) -> int:
 class ScreenModel:
     """One game's worth of screen state. Implements the ScreenSink calls and nothing else."""
 
-    def __init__(self, header_label: str, score: tuple[int, int], p1: SeatInfo, p2: SeatInfo, fps: float, mode: str,
+    def __init__(self, header_label: str, run_no: int, p1: SeatInfo, p2: SeatInfo, fps: float, mode: str,
                  *, real_time_ms: int = 0, frames_per_decision: int = 12):
         """real_time_ms: REAL TIME already played in this game before now (non-zero when a paused game resumes)."""
-        self.header_label, self.score, self.fps, self.mode = header_label, (score[0], score[1]), fps, mode
+        self.header_label, self.run_no, self.fps, self.mode = header_label, run_no, fps, mode
+        self.stage: int | None = None
+        self.chat: list[dict] = []  # every to_partner message so far, newest last
+        self._asked_ms = 0
         self.real_ms = real_time_ms
         self._last_asked_ms: int | None = None  # None: the next asked() starts a stretch of play
         self.n_frames = frames_per_decision
@@ -113,13 +134,18 @@ class ScreenModel:
         self.frame_n: int | None = None
         self.png: bytes | None = None
 
-    def asked(self, decision: int, wall_ms: int) -> None:
+    def asked(self, decision: int, wall_ms: int, facts: dict | None = None) -> None:
+        """facts: Facts.to_json() as the players were shown it (the run stats and the stage follow it)."""
         if self._last_asked_ms is not None:
             self.real_ms += max(0, wall_ms - self._last_asked_ms)
         self._last_asked_ms = wall_ms
-        self.decision = decision
+        self.decision, self._asked_ms = decision, wall_ms
         for s in self.sides.values():
             s.asked(wall_ms)
+        if facts is not None:
+            self.stage = facts["stage"]
+            self.sides["P1"].facts(facts["p1"], facts["p2"], facts["stage"], facts["phase"])
+            self.sides["P2"].facts(facts["p2"], facts["p1"], facts["stage"], facts["phase"])
 
     def resumed(self) -> None:
         """The game went on after a pause: the gap until the next asked() is not REAL TIME."""
@@ -127,8 +153,13 @@ class ScreenModel:
 
     def answered(self, decision: int, answers: dict[str, Answer]) -> None:
         self.decision = decision
-        for side, a in answers.items():
+        for side in SIDES:  # P1's message first when both spoke in the same decision
+            if (a := answers.get(side)) is None:
+                continue
             self.sides[side].answered(decision, a, self.n_frames)
+            if a.status == "ok" and a.reply and a.reply.to_partner:
+                self.chat.append({"decision": decision, "side": side, "ai": self.sides[side].seat.ai,
+                                  "text": a.reply.to_partner, "wall_ms": self._asked_ms + round(a.seconds * 1000)})
 
     def frame(self, n: int, png: bytes, frame_index: int | None, holding: dict[str, set]) -> None:
         if self.first_n is None:
@@ -145,10 +176,12 @@ class ScreenModel:
         real = self.real_ms / 1000
         src = "" if self.png is None else "data:image/png;base64," + base64.b64encode(self.png).decode()
         return {
-            "v": 1, "mode": self.mode,
-            "header": {"label": self.header_label, "score": list(self.score),
+            "v": 2, "mode": self.mode, "tagline": TAGLINE, "stage": self.stage,
+            "header": {"label": self.header_label, "run": self.run_no, "stage": self.stage,
                        "fight_time_s": round(fight, 3), "real_time_s": round(real, 3)},
             "frame": {"n": self.frame_n, "src": src},
             "tape": {"decision": self.decision, "decisions_total": None, "frame_index": self.frame_index},
-            "panels": {"left": self.sides["P1"].panel(self.score[0]), "right": self.sides["P2"].panel(self.score[1])},
+            "panels": {"left": self.sides["P1"].panel(), "right": self.sides["P2"].panel()},
+            "chat": [dict(m) for m in self.chat],
+            "stats": {s: self.sides[s].run_stats() for s in SIDES},
         }

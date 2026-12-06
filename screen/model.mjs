@@ -1,9 +1,9 @@
-// Pure helpers for the match screen: no DOM, no clock.
+// Pure helpers for the co-op screen: no DOM, no clock.
 
 export const DIRECTIONS = ["up", "down", "left", "right"];
-export const BUTTON_ORDER = [...DIRECTIONS, "HP", "LP", "HK", "LK", "BL"];
+export const BUTTON_ORDER = [...DIRECTIONS, "fire", "jump"];
 const ARROWS = { up: "↑", down: "↓", left: "←", right: "→" };
-const NAMES = { HP: "HIGH PUNCH", LP: "LOW PUNCH", HK: "HIGH KICK", LK: "LOW KICK", BL: "BLOCK" };
+const NAMES = { fire: "FIRE", jump: "JUMP" };
 
 /** The buttons in pad order (directions first), without unknown names or repeats. */
 export function ordered(buttons) {
@@ -11,14 +11,14 @@ export function ordered(buttons) {
   return BUTTON_ORDER.filter(b => set.has(b));
 }
 
-/** "↓ + BLOCK", "↓ + HIGH PUNCH", "← walk", "↑ + → jump", or "" for no buttons. */
+/** "→ + FIRE", "JUMP", "← run", "↓ prone", "↑ aim", or "" for no buttons. */
 function label(buttons) {
   const b = ordered(buttons);
   const dirs = b.filter(x => x in ARROWS).map(x => ARROWS[x]);
   const acts = b.filter(x => x in NAMES).map(x => NAMES[x]);
   if (acts.length) return [...dirs, ...acts].join(" + ");
   if (!dirs.length) return "";
-  const verb = b.includes("up") ? "jump" : b.includes("down") ? "crouch" : "walk";
+  const verb = b.includes("left") || b.includes("right") ? "run" : b.includes("down") ? "prone" : "aim";
   return `${dirs.join(" + ")} ${verb}`;
 }
 
@@ -62,4 +62,9 @@ export function formatReal(s) {
 /** Seconds a pending answer has been thought about so far. */
 export function pendingSeconds(since_ms, now_ms) {
   return Math.max(0, (now_ms - since_ms) / 1000);
+}
+
+/** Lead share (0..1 or null) as a whole percentage: "63%", or "—" before there is any. */
+export function formatLead(share) {
+  return share === null || share === undefined ? "—" : `${Math.round(share * 100)}%`;
 }

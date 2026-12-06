@@ -59,7 +59,7 @@ class RunResult:
 class ScreenSink(Protocol):
     """Where the live screen gets its news. Every method returns at once; it must never block the referee."""
 
-    def asked(self, decision: int, wall_ms: int) -> None: ...
+    def asked(self, decision: int, wall_ms: int, facts: dict | None = None) -> None: ...
 
     def answered(self, decision: int, answers: dict[str, Answer]) -> None: ...
 
@@ -274,7 +274,7 @@ class _Run:
         shot = self.tape.write_screenshot(d, png)
         player_shot = self._player_screenshot(d, png)
         wall_asked = _wall_ms()
-        self._show("asked", d, wall_asked)
+        self._show("asked", d, wall_asked, f.to_json())
         messages = {s: protocol.decide(d, self.spec.run_id, self.spec.run_no, s, self.seats[s].character,
                                        player_shot, f,
                                        self._partner_said(s),

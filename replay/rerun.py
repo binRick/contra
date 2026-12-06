@@ -52,7 +52,7 @@ def _model(reader: TapeReader, cfg: Config, records: list[dict]) -> ScreenModel:
         return SeatInfo(ai=s["player"], model=s.get("model") or "", effort=s.get("effort") or "", side=side,
                         character=s["character"])
 
-    return ScreenModel(meta["header_label"], (0, 0), seat("P1"), seat("P2"), meta["fps"], "replay",
+    return ScreenModel(meta["header_label"], meta.get("run_no") or 0, seat("P1"), seat("P2"), meta["fps"], "replay",
                        frames_per_decision=meta["frames_per_decision"])
 
 
@@ -88,7 +88,7 @@ def rerun(game_dir: Path, cfg: Config, emu: Emulator, with_states: bool = True) 
                 yield frame(expected, emu.step((), ()), None, None)
             continue
         d, applied = r["decision"], r["applied"]
-        model.asked(d, r["wall_asked"])
+        model.asked(d, r["wall_asked"], r.get("facts"))
         model.answered(d, {s: _answer(r["answers"][s], d, applied[s]) for s in SIDES})
         for i, expected in enumerate(r["frame_hashes"]):
             got = emu.step(applied["P1"][i], applied["P2"][i])

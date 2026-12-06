@@ -47,7 +47,18 @@ def _think(xs: list[float]) -> dict:
     return {"median": _median(xs), "p90": _percentile(xs, 0.9), "max": max(xs) if xs else None, "hist": hist}
 
 
-def _ahead(c: dict, o: dict, stage: int) -> bool:
+def died(prev: dict, cur: dict) -> bool:
+    """One commando's facts at two decisions in a row: alive before, dying, respawning or out now."""
+    return prev["state"] == "alive" and cur["state"] in ("dying", "respawning", "out")
+
+
+def scored(prev: dict, cur: dict) -> bool:
+    """The score went up between two decisions: counted as one kill (kills_est)."""
+    return cur["score"] > prev["score"]
+
+
+def ahead(c: dict, o: dict, stage: int) -> bool:
+    """c leads o by LEAD_PX or more along the stage's direction of progress, both alive (lead_share counts these)."""
     if c["state"] != "alive" or o["state"] != "alive":
         return False
     if stage in VERTICAL_STAGES:
@@ -96,9 +107,9 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
         c, o, stage = f[me], f[you], r["stage"]
         if prev is not None:
             pc, po = prev["facts"][me], prev["facts"][you]
-            if pc["state"] == "alive" and c["state"] in ("dying", "respawning", "out"):
+            if died(pc, c):
                 deaths.append({"decision": r["decision"], "stage": stage, "scroll": f["scroll"]})
-            if c["score"] > pc["score"]:
+            if scored(pc, c):
                 kills += 1
             if c["lives"] > pc["lives"]:
                 nxt = decisions[i + 1]["facts"][you]["lives"] if i + 1 < len(decisions) else o["lives"]
@@ -109,7 +120,7 @@ def _player_stats(side: str, decisions: list[dict], fps: float, fpd: int, game_s
         weapons[c["weapon"]] = round(weapons.get(c["weapon"], 0) + fpd / fps, 3)
         if f["phase"] == "playing":
             playing += 1
-            lead += _ahead(c, o, stage)
+            lead += ahead(c, o, stage)
         ans = r["answers"].get(side) or {}
         status = ans.get("status")
         if status in ("ok", "late") and ans.get("seconds") is not None:

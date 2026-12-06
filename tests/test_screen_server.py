@@ -54,7 +54,7 @@ def test_late_client_gets_current_state(tmp_path):
         ask_answer(p, 1, ok("A.", 1.0), ok("B.", 2.0))
         first = read_events(p.server, 1)[0]
         assert first["event"] == "state"
-        assert json.loads(first["data"])["panels"]["left"]["current"]["say"] == "A."
+        assert json.loads(first["data"])["panels"]["left"]["current"]["why"] == "A."
     finally:
         p.close()
 

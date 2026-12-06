@@ -3,13 +3,14 @@ import json
 from referee.buttons import Reply
 from referee.player import Answer
 from referee.screen_state import ScreenModel, SeatInfo, tape_real_time_ms
+from tests.test_stats import ans, cmd, dec, rep
 
 PNG = b"\x89PNG fake"
 
 
-def ok(say, seconds, frames=None):
+def ok(why, seconds, frames=None, to_partner=""):
     frames = frames or [frozenset({"down", "jump"})] * 12
-    return Answer("ok", Reply(1, tuple(frames), say), "{}", None, seconds)
+    return Answer("ok", Reply(1, tuple(frames), why, to_partner), "{}", None, seconds)
 
 
 def late():
@@ -20,8 +21,8 @@ def broken():
     return Answer("broken", None, "x", "shape", 1.0)
 
 
-def model(p1_char="scorpion", p2_char="subzero", **kw):
-    return ScreenModel("FINALS · SET 1 · GAME 2 · FIRST TO 3", (1, 0),
+def model(p1_char="bill", p2_char="lance", **kw):
+    return ScreenModel("SERIES · RUN 2 OF 3", 2,
                        SeatInfo("CLAUDE", "claude-opus-5-5", "low", "P1", p1_char),
                        SeatInfo("CHATGPT", "gpt-6.2-astra", "low", "P2", p2_char), 60.0, "live", **kw)
 
@@ -41,7 +42,7 @@ def test_answered_rotates_and_stats():
     ask_answer(m, 1, ok("A.", 1.5), ok("B.", 4.0))
     ask_answer(m, 2, ok("C.", 1.0), late())
     L, R = panels(m)
-    assert L["current"]["say"] == "C." and L["previous"][0]["say"] == "A."
+    assert L["current"]["why"] == "C." and L["previous"][0]["why"] == "A."
     assert R["current"]["status"] == "late"
     assert R["stats"] == {"answered": 1, "total": 2, "median_s": 4.0, "late": 1, "broken": 0}
 
@@ -51,14 +52,15 @@ def test_previous_keeps_two_newest_first():
     for d in range(1, 5):
         ask_answer(m, d, ok(f"s{d}.", 1.0), ok("x.", 1.0))
     L, _ = panels(m)
-    assert [p["say"] for p in L["previous"]] == ["s3.", "s2."]
+    assert [p["why"] for p in L["previous"]] == ["s3.", "s2."]
 
 
 def test_colours_follow_character():
-    assert panels(model(p1_char="subzero", p2_char="scorpion"))[0]["color"] == "#4ea8ff"
+    assert panels(model(p1_char="lance", p2_char="bill"))[0]["color"] == "#ff5a5a"
     L, R = panels(model())
-    assert (L["color"], R["color"]) == ("#ff8a2a", "#4ea8ff")
-    assert (L["character_label"], R["character_label"]) == ("SCORPION", "SUB-ZERO")
+    assert (L["color"], R["color"]) == ("#4ea8ff", "#ff5a5a")
+    assert (L["character_label"], R["character_label"]) == ("BILL", "LANCE")
+    assert panels(model(p1_char="Bill"))[0]["color"] == "#4ea8ff"
 
 
 def test_spark_caps_at_36_oldest_first():
@@ -86,7 +88,7 @@ def test_asked_without_answered_leaves_thinking_up():
     ask_answer(m, 1, ok("A.", 1.0), ok("B.", 1.0))
     m.asked(2, 9000)
     L, _ = panels(m)
-    assert L["pending_since_ms"] == 9000 and L["current"]["say"] == "A."
+    assert L["pending_since_ms"] == 9000 and L["current"]["why"] == "A."
 
 
 def test_frames_holding_and_times():
@@ -110,7 +112,7 @@ def test_real_time_seed_and_pure_json():
     assert m.state()["header"]["real_time_s"] == 4.0
     m.asked(2, 91500)
     assert m.state()["header"]["real_time_s"] == 5.5
-    assert m.state()["header"]["score"] == [1, 0] and m.state()["panels"]["left"]["games_won"] == 1
+    assert m.state()["header"]["run"] == 2 and "games_won" not in m.state()["panels"]["left"]
     json.dumps(m.state())
 
 
@@ -138,3 +140,71 @@ def test_tape_real_time_matches_the_model():
         elif r["type"] == "decision":
             m.asked(1, r["wall_asked"])
     assert tape_real_time_ms(recs) == m.real_ms == 6000 and tape_real_time_ms([]) == 0
+
+
+def facts(n=1, **kw):
+    return dec(n, **kw)["facts"]
+
+
+def test_tagline_header_and_v2():
+    m = model()
+    m.asked(1, 1000, facts(stage=3))
+    s = m.state()
+    assert s["v"] == 2 and s["tagline"] == "Every button pressed by an AI · they can talk to each other"
+    assert s["header"]["run"] == 2 and s["header"]["stage"] == s["stage"] == 3 and "score" not in s["header"]
+
+
+def test_why_shown_as_current_line():
+    m = model()
+    ask_answer(m, 1, ok("Clear the turret first.", 1.0, to_partner="Cover me"), ok("Jumping the gap.", 2.0))
+    L, R = panels(m)
+    assert L["current"]["why"] == "Clear the turret first." and R["current"]["why"] == "Jumping the gap."
+    assert "say" not in L["current"]
+
+
+def test_why_not_in_chat():
+    m = model()
+    m.asked(1, 10_000)
+    m.answered(1, {"P1": ok("secret plan", 1.5, to_partner="Go left, I've got the top"), "P2": ok("my why", 2.0)})
+    m.asked(2, 20_000)
+    m.answered(2, {"P1": late(), "P2": ok("also why", 0.25, to_partner="On it")})
+    chat = m.state()["chat"]
+    assert chat == [
+        {"decision": 1, "side": "P1", "ai": "CLAUDE", "text": "Go left, I've got the top", "wall_ms": 11_500},
+        {"decision": 2, "side": "P2", "ai": "CHATGPT", "text": "On it", "wall_ms": 20_250},
+    ]
+    assert not any(w in json.dumps(chat) for w in ("secret plan", "my why", "also why"))
+
+
+def test_chat_keeps_every_message_p1_first():
+    m = model()
+    for d in range(1, 31):
+        ask_answer(m, d, ok("w", 1.0, to_partner=f"a{d}"), ok("w", 1.0, to_partner=f"b{d}"))
+    texts = [c["text"] for c in m.state()["chat"]]
+    assert len(texts) == 60 and texts[:2] == ["a1", "b1"] and texts[-1] == "b30"
+
+
+def test_stats_match_the_report(tmp_path):
+    """Fed decision by decision, the screen's run stats equal replay.stats on the same tape."""
+    records = [
+        dec(1, p1=cmd(x=100), p2=cmd(x=150)),
+        dec(2, p1=cmd(x=100, score=5), p2=cmd(x=150)),
+        dec(3, p1=cmd(state="dying", score=7), p2=cmd(x=90)),
+        dec(4, p1=cmd(state="respawning", lives=1, score=7), p2=cmd(x=200, score=3), phase="playing"),
+        dec(5, p1=cmd(lives=1, score=7, x=300), p2=cmd(x=200, score=3), phase="stage_clear"),
+    ]
+    m = model()
+    for r in records:
+        m.asked(r["decision"], r["wall_asked"], r["facts"])
+    report = rep(tmp_path, records, result=False)["players"]
+    got = m.state()["stats"]
+    for side, ai in (("P1", "claude"), ("P2", "chatgpt")):
+        want = report[ai]
+        assert got[side] == {"deaths": len(want["deaths"]), "score": want["score"], "kills_est": want["kills_est"],
+                             "lead_share": want["lead_share"]}
+    assert got["P1"]["deaths"] == 1 and got["P1"]["kills_est"] == 2 and got["P2"]["lead_share"] == 0.5
+
+
+def test_stats_before_any_facts():
+    assert model().state()["stats"] == {s: {"deaths": 0, "score": 0, "kills_est": 0, "lead_share": None}
+                                        for s in ("P1", "P2")}

@@ -523,7 +523,8 @@ class RecordingScreen:
     def __init__(self):
         self.calls = []
 
-    def asked(self, decision, wall_ms):
+    def asked(self, decision, wall_ms, facts):
+        assert set(facts) == {"stage", "phase", "scroll", "p1", "p2"}  # the screen's stats follow the facts
         self.calls.append(("asked", decision))
 
     def answered(self, decision, answers):

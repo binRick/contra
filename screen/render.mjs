@@ -1,13 +1,15 @@
-// Draws one ScreenState into the page. The same state always gives the same DOM.
-import { mergeSegments, holdingText, sparkHeights, formatClock, formatReal, pendingSeconds } from "./model.mjs";
+// Draws one ScreenState v2 into the page. The same state always gives the same DOM.
+// Two layouts, chosen by root.dataset.layout: "landscape" (1920×1080, default) and "vertical" (1080×1920).
+import { mergeSegments, holdingText, sparkHeights, formatClock, formatReal, pendingSeconds, formatLead } from "./model.mjs";
 import { controllerSvg } from "./controller.mjs";
+import { chatQueue } from "./chat.mjs";
 
 const SPARK_SLOTS = 36;
 const SPARK_CAP_S = 6;
 const NEAR_LIMIT_S = 15; // a bar this slow is near the 20 s answer limit
-const GAMES_TO_WIN = 3;
 const DEFAULT_FRAMES = 12;
-const LONG_SAY = 110; // characters; a longer sentence is set smaller so 200 characters still fit the card
+const LONG_WHY = 110; // characters; a longer line is set smaller so 200 characters still fit the card
+const CHAT_SHOWN = { landscape: 3, vertical: 4 };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const secs = s => `${Number(s).toFixed(2)} s`;
@@ -18,46 +20,53 @@ const SIDE_HTML = `
   <div class="now" data-k="now"></div>
   <div class="hist" data-k="hist"></div>
   <div class="padbox"><div class="padwrap" data-k="pad"></div><div class="padcap"><span class="lbl">Holding</span><span class="hold" data-k="hold"></span></div></div>
+  <div class="plan"><div class="lbl" data-k="planlbl"></div><div class="track" data-k="track"></div></div>
   <div class="sparkw"><div class="lbl" data-k="sparklbl"></div><div class="spark" data-k="spark"></div></div>
-  <div class="stats" data-k="stats"></div>`;
+  <div class="stats" data-k="answers"></div>`;
 
-const SKELETON = `
-  <div class="abs bug">
-    <div class="plate l" data-k="plate-left"></div>
+const LANDSCAPE = `
+  <div class="abs strip">
+    <div class="sstats l" data-k="stats-left"></div>
     <div class="mid">
-      <div class="t"><span class="lbl">Fight time</span><span class="mono" data-k="fight"></span></div>
-      <div class="score"><div class="lbl" data-k="label"></div><div class="cond big" data-k="score"></div></div>
+      <div class="t"><span class="lbl">Game time</span><span class="mono" data-k="fight"></span></div>
+      <div class="ttl"><div class="lbl" data-k="label"></div><div class="cond big" data-k="title"></div><div class="tag" data-k="tagline"></div></div>
       <div class="t r"><span class="lbl">Real time</span><span class="mono" data-k="real"></span></div>
     </div>
-    <div class="plate r" data-k="plate-right"></div>
+    <div class="sstats r" data-k="stats-right"></div>
   </div>
   <div class="abs game"><img data-k="img" alt=""></div>
+  <div class="abs chat"><div class="bubbles" data-k="chat"></div></div>
   <section class="abs side l" data-k="side-left">${SIDE_HTML}</section>
-  <section class="abs side r" data-k="side-right">${SIDE_HTML}</section>
-  <div class="abs tape">
-    <div class="tape-head"><span class="lbl">Next <span data-k="tape-n"></span> frames · as each AI planned them</span><span class="lbl" data-k="tape-where"></span></div>
-    <div class="tape-body">
-      <div class="tape-names" data-k="tape-names"></div>
-      <div class="track" data-k="track"></div>
-    </div>
-  </div>`;
+  <section class="abs side r" data-k="side-right">${SIDE_HTML}</section>`;
+
+const VERTICAL = `
+  <div class="abs vhead">
+    <div class="names"><div class="who" data-k="vname-left"></div><div class="vmid"><div class="cond" data-k="title"></div><div class="lbl" data-k="label"></div></div><div class="who r" data-k="vname-right"></div></div>
+    <div class="tag" data-k="tagline"></div>
+  </div>
+  <div class="abs game"><img data-k="img" alt=""></div>
+  <div class="abs chat"><div class="bubbles" data-k="chat"></div></div>
+  <div class="abs vstats"><div data-k="stats-left"></div><div data-k="stats-right"></div></div>`;
 
 const views = new WeakMap();
 
 function view(root) {
+  const layout = root.dataset.layout === "vertical" ? "vertical" : "landscape";
   let v = views.get(root);
-  if (v) return v;
+  if (v && v.layout === layout) return v;
   root.classList.add("mk-screen");
-  root.innerHTML = SKELETON;
+  root.classList.toggle("vertical", layout === "vertical");
+  root.classList.toggle("landscape", layout === "landscape");
+  root.innerHTML = layout === "vertical" ? VERTICAL : LANDSCAPE;
   const pick = (el, k) => el.querySelector(`[data-k="${k}"]`);
-  const side = el => Object.fromEntries(["who", "now", "hist", "pad", "hold", "sparklbl", "spark", "stats"].map(k => [k, pick(el, k)]));
+  const side = el => el && Object.fromEntries(["who", "now", "hist", "pad", "hold", "planlbl", "track", "sparklbl", "spark", "answers"].map(k => [k, pick(el, k)]));
   const sl = pick(root, "side-left"), sr = pick(root, "side-right");
   v = {
-    plates: { left: pick(root, "plate-left"), right: pick(root, "plate-right") },
-    fight: pick(root, "fight"), label: pick(root, "label"), score: pick(root, "score"), real: pick(root, "real"),
-    img: pick(root, "img"), sideEls: { left: sl, right: sr }, sides: { left: side(sl), right: side(sr) },
-    tapeN: pick(root, "tape-n"), tapeWhere: pick(root, "tape-where"), tapeNames: pick(root, "tape-names"),
-    track: pick(root, "track"),
+    layout, fight: pick(root, "fight"), real: pick(root, "real"), label: pick(root, "label"), title: pick(root, "title"),
+    tagline: pick(root, "tagline"), chat: pick(root, "chat"), img: pick(root, "img"),
+    stats: { left: pick(root, "stats-left"), right: pick(root, "stats-right") },
+    vnames: { left: pick(root, "vname-left"), right: pick(root, "vname-right") },
+    sideEls: { left: sl, right: sr }, sides: sl ? { left: side(sl), right: side(sr) } : null,
   };
   views.set(root, v);
   return v;
@@ -77,16 +86,13 @@ function setColor(el, color) {
 
 const pending = p => p.pending_since_ms !== null && p.pending_since_ms !== undefined;
 
-function plate(p, side) {
-  const pips = `<span class="pips">${[...Array(GAMES_TO_WIN)].map((_, i) => `<i${i < p.games_won ? ' class="on"' : ""}></i>`).join("")}</span>`;
-  const name = `<span class="cond">${esc(p.character_label)}</span>`;
-  return side === "left" ? name + pips : pips + name;
+function subText(p) {
+  return [p.character_label ? `plays ${title(p.character_label)}` : "", p.model, p.effort ? `${p.effort} effort` : ""]
+    .filter(Boolean).map(esc).join(" · ");
 }
 
 function whoHtml(p) {
-  const sub = [p.character_label ? `plays ${title(p.character_label)}` : "", p.model, p.effort ? `${p.effort} effort` : ""]
-    .filter(Boolean).map(esc).join(" · ");
-  return `<div class="cond name">${esc(p.ai)}</div><div class="sub">${sub}</div>`;
+  return `<div class="cond name">${esc(p.ai)}</div><div class="sub">${subText(p)}</div>`;
 }
 
 function nowHtml(p, decision, now_ms) {
@@ -101,15 +107,15 @@ function nowHtml(p, decision, now_ms) {
     return `<div class="meta"><span class="lbl hi">Decision ${esc(c.decision)} · ${esc(c.status)}</span><span class="mono">${secs(c.seconds)}</span></div>`
       + `<div class="q quiet">Stood still: ${esc(c.status)}.</div>`;
   }
-  return `<div class="meta"><span class="lbl hi">Decision ${esc(c.decision)} · says</span><span class="mono">${secs(c.seconds)}</span></div>`
-    + `<div class="q${c.say.length > LONG_SAY ? " long" : ""}">“${esc(c.say)}”</div>`;
+  return `<div class="meta"><span class="lbl hi">Decision ${esc(c.decision)} · why</span><span class="mono">${secs(c.seconds)}</span></div>`
+    + `<div class="q${c.why.length > LONG_WHY ? " long" : ""}">${esc(c.why)}</div>`;
 }
 
 function histHtml(p) {
   // While thinking, the last answer moves down into the history so it stays on screen.
   const items = (pending(p) && p.current ? [p.current, ...p.previous] : p.previous).slice(0, 2);
   return items.map(h => {
-    const text = h.status === "ok" ? esc(h.say) : `<em>stood still: ${esc(h.status)}</em>`;
+    const text = h.status === "ok" ? esc(h.why) : `<em>stood still: ${esc(h.status)}</em>`;
     return `<div class="h"><b>#${esc(h.decision)} · ${secs(h.seconds)}</b>${text}</div>`;
   }).join("");
 }
@@ -131,42 +137,54 @@ function sparkLabel(p) {
   return `Thinking time · last ${SPARK_SLOTS} · top = ${SPARK_CAP_S} s${near ? ' · <span class="near">red ≥ 15 s</span>' : ""}`;
 }
 
-function statsHtml(st) {
+const cell = (v, k) => `<div><div class="v">${v}</div><div class="k">${k}</div></div>`;
+
+function answersHtml(st) {
   const median = st.median_s === null || st.median_s === undefined ? "—" : `${Number(st.median_s).toFixed(2)}s`;
-  const cell = (v, k) => `<div><div class="v">${v}</div><div class="k">${k}</div></div>`;
   return cell(`${st.answered}/${st.total}`, "answered") + cell(median, "median") + cell(`${st.late}·${st.broken}`, "late·broken");
+}
+
+function runStatsHtml(p, st, withName) {
+  const s = st || { deaths: 0, score: 0, kills_est: 0, lead_share: null };
+  const name = withName ? `<div class="who-chip cond">${esc(p.ai)}</div>` : `<div class="chip cond">${esc(p.character_label)}</div>`;
+  return name + cell(esc(s.deaths), "deaths") + cell(esc(s.score), "score") + cell(esc(s.kills_est), "kills") + cell(formatLead(s.lead_share), "lead");
 }
 
 function rowHtml(p, n) {
   if (p.plan_status === "late" || p.plan_status === "broken") {
-    return `<div class="row" style="--c:${esc(p.color)}"><div class="seg idle" style="left:0;width:100%">stood still: ${esc(p.plan_status)}</div></div>`;
+    return `<div class="row"><div class="seg idle" style="left:0;width:100%">stood still: ${esc(p.plan_status)}</div></div>`;
   }
   const segs = mergeSegments(p.plan).map(s => {
     const end = s.start + s.length;
     const width = end >= n ? `${(s.length / n) * 100}%` : `calc(${(s.length / n) * 100}% - .2cqw)`;
     return `<div class="seg${s.buttons.length ? "" : " idle"}" style="left:${(s.start / n) * 100}%;width:${width}">${esc(s.label)}</div>`;
   });
-  return `<div class="row${p.plan_status === "pending" ? " pending" : ""}" style="--c:${esc(p.color)}">${segs.join("")}</div>`;
+  return `<div class="row${p.plan_status === "pending" ? " pending" : ""}">${segs.join("")}</div>`;
 }
 
-function trackHtml(panels, frameIndex, n) {
-  const rows = rowHtml(panels.left, n) + rowHtml(panels.right, n);
-  const anyPlan = panels.left.plan.length || panels.right.plan.length;
-  if (frameIndex === null || frameIndex === undefined) {
-    return rows + (anyPlan ? '<div class="played" style="width:100%"></div>' : "");
-  }
+function trackHtml(p, frameIndex, n) {
+  const row = rowHtml(p, n);
+  if (frameIndex === null || frameIndex === undefined) return row + (p.plan.length ? '<div class="played" style="width:100%"></div>' : "");
   const w = 100 / n;
-  return rows + `<div class="played" style="width:${frameIndex * w}%"></div>`
+  return row + `<div class="played" style="width:${frameIndex * w}%"></div>`
     + `<div class="nowcol" style="left:${frameIndex * w}%;width:${w}%"></div>`;
 }
 
-function tapeWhere(state) {
-  const { decision, decisions_total: total, frame_index: fi } = state.tape;
-  const waiting = ["left", "right"].map(s => state.panels[s]).filter(pending).map(p => esc(p.ai));
-  const d = `decision ${esc(decision)}${total ? ` of ${esc(total)}` : ""}`;
-  if (waiting.length) return `${d} · <span class="wait">waiting for ${waiting.join(" · ")}</span>`;
-  const n = Math.max(state.panels.left.plan.length, state.panels.right.plan.length) || DEFAULT_FRAMES;
-  return fi === null || fi === undefined ? d : `frame ${fi + 1} of ${n} · ${d}`;
+function planLabel(state, n) {
+  const fi = state.tape.frame_index;
+  return `Next ${n} frames${fi === null || fi === undefined ? "" : ` · frame ${fi + 1} of ${n}`}`;
+}
+
+function chatHtml(state, panels, now_ms, shown) {
+  const color = { P1: panels.left.color, P2: panels.right.color };
+  // Capture mode passes now_ms 0 (no clock): show the newest messages.
+  const msgs = chatQueue(state.chat || [], now_ms || Infinity, 2500, shown);
+  if (!msgs.length) return '<div class="empty">No messages yet.</div>';
+  return msgs.map(m => `<div class="bub ${m.side === "P2" ? "r" : "l"}" style="--c:${esc(color[m.side])}"><b class="cond">${esc(m.ai)}</b><span>${esc(m.text)}</span></div>`).join("");
+}
+
+function headTitle(header) {
+  return `RUN ${esc(header.run ?? "")}${header.stage === null || header.stage === undefined ? "" : ` · STAGE ${esc(header.stage)}`}`;
 }
 
 function showFrame(img, src) {
@@ -182,29 +200,37 @@ function showFrame(img, src) {
 export function render(root, state, now_ms) {
   const v = view(root);
   const { header, panels } = state;
+  const stats = state.stats || {};
   const n = Math.max(panels.left.plan.length, panels.right.plan.length) || DEFAULT_FRAMES;
+  const vertical = v.layout === "vertical";
 
-  for (const side of ["left", "right"]) {
-    const p = panels[side], el = v.sides[side];
-    setColor(v.plates[side], p.color);
+  for (const [side, seat] of [["left", "P1"], ["right", "P2"]]) {
+    const p = panels[side];
+    setColor(v.stats[side], p.color);
+    put(v.stats[side], runStatsHtml(p, stats[seat], vertical));
+    if (vertical) {
+      setColor(v.vnames[side], p.color);
+      put(v.vnames[side], whoHtml(p));
+      continue;
+    }
+    const el = v.sides[side];
     setColor(v.sideEls[side], p.color);
-    put(v.plates[side], plate(p, side));
     put(el.who, whoHtml(p));
     put(el.now, nowHtml(p, state.tape.decision, now_ms));
     put(el.hist, histHtml(p));
     put(el.pad, controllerSvg(p.color, p.holding));
     put(el.hold, esc(holdingText(p.holding)));
+    put(el.planlbl, planLabel(state, n));
+    put(el.track, trackHtml(p, state.tape.frame_index, n));
     put(el.sparklbl, sparkLabel(p));
     put(el.spark, sparkHtml(p));
-    put(el.stats, statsHtml(p.stats));
+    put(el.answers, answersHtml(p.stats));
   }
-  put(v.fight, formatClock(header.fight_time_s));
-  put(v.real, formatReal(header.real_time_s));
+  if (v.fight) put(v.fight, formatClock(header.fight_time_s));
+  if (v.real) put(v.real, formatReal(header.real_time_s));
   put(v.label, esc(header.label));
-  put(v.score, `<span style="color:${esc(panels.left.color)}">${esc(header.score[0])}</span><span class="dash">–</span><span style="color:${esc(panels.right.color)}">${esc(header.score[1])}</span>`);
-  put(v.tapeN, String(n));
-  put(v.tapeWhere, tapeWhere(state));
-  put(v.tapeNames, ["left", "right"].map(s => `<div class="cond" style="color:${esc(panels[s].color)}">${esc(panels[s].ai)}</div>`).join(""));
-  put(v.track, trackHtml(panels, state.tape.frame_index, n));
+  put(v.title, headTitle(header));
+  put(v.tagline, esc(state.tagline));
+  put(v.chat, chatHtml(state, panels, now_ms, CHAT_SHOWN[v.layout]));
   return showFrame(v.img, state.frame.src);
 }
