@@ -37,3 +37,11 @@ Design: `docs/superpowers/specs/2026-12-05-contra-coop-design.md` · Plan: `docs
 5. Rule check, then the official series and renders.
 
 Before every AI step, check that no mk match is running: both projects share the `mkclaude`/`mkchatgpt` accounts.
+
+## Current content direction (2026-12-06)
+
+Richard authorized available local open-source models rather than waiting for Claude. Four controlled Qwen3 4B /
+Granite 3.3 2B pilot runs are complete, with two narrated vertical drafts: rescue and Waterfall. The experiments,
+limits and results are in `docs/LOCAL-PILOT.md` and `docs/content/2026-12-06-local-pilots/results.json`. The original
+Claude/ChatGPT series remains separate and unstarted. Next useful content experiment: compare facts-only control
+with a vision-capable local model, or test a clearer state representation while holding the model fixed.

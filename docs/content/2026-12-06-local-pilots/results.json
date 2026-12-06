@@ -1,0 +1,182 @@
+{
+  "runs": [
+    {
+      "scenario": "rescue",
+      "run": "run1",
+      "decisions": 16,
+      "game_seconds": 3.194684762259048,
+      "scroll_before": 1784,
+      "scroll_after": 1948,
+      "records_sha256": "24f09d8c0d9a346ab7dd4637183e6a989b82503a56599416d6378aa4768123d2",
+      "players": {
+        "qwen": {
+          "side": "P1",
+          "model": "qwen3:4b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "right": 168,
+            "fire": 12
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 4.75,
+          "initial_state": "alive",
+          "final_state": "dying"
+        },
+        "granite": {
+          "side": "P2",
+          "model": "granite3.3:2b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "fire": 36,
+            "right": 192
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 3.2969999999999997,
+          "initial_state": "out",
+          "final_state": "out"
+        }
+      }
+    },
+    {
+      "scenario": "rescue",
+      "run": "run2",
+      "decisions": 16,
+      "game_seconds": 3.194684762259048,
+      "scroll_before": 1784,
+      "scroll_after": 1808,
+      "records_sha256": "7093de210b83d5120acd523dcc0281dc29331c80313a31e70ce45268d7e87112",
+      "players": {
+        "granite": {
+          "side": "P1",
+          "model": "granite3.3:2b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "fire": 180,
+            "right": 24
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 3.707,
+          "initial_state": "alive",
+          "final_state": "alive"
+        },
+        "qwen": {
+          "side": "P2",
+          "model": "qwen3:4b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "right": 36,
+            "fire": 156
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 5.07,
+          "initial_state": "out",
+          "final_state": "out"
+        }
+      }
+    },
+    {
+      "scenario": "waterfall",
+      "run": "run1",
+      "decisions": 16,
+      "game_seconds": 3.194684762259048,
+      "scroll_before": 0,
+      "scroll_after": 0,
+      "records_sha256": "373cc76082200776f118d76e2a6ef823fc32417d12c883638dbf4dfab0155a64",
+      "players": {
+        "qwen": {
+          "side": "P1",
+          "model": "qwen3:4b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "right": 192
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 5.0845,
+          "initial_state": "respawning",
+          "final_state": "alive"
+        },
+        "granite": {
+          "side": "P2",
+          "model": "granite3.3:2b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "fire": 12,
+            "right": 180
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 3.6165000000000003,
+          "initial_state": "respawning",
+          "final_state": "alive"
+        }
+      }
+    },
+    {
+      "scenario": "waterfall",
+      "run": "run2",
+      "decisions": 16,
+      "game_seconds": 3.194684762259048,
+      "scroll_before": 0,
+      "scroll_after": 0,
+      "records_sha256": "1b5fb8a3451ab7d84c2a601d1aa2c2330a421e6be3224c1a7b1fb739ad938b65",
+      "players": {
+        "granite": {
+          "side": "P1",
+          "model": "granite3.3:2b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "right": 192,
+            "fire": 192
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 4.859500000000001,
+          "initial_state": "respawning",
+          "final_state": "alive"
+        },
+        "qwen": {
+          "side": "P2",
+          "model": "qwen3:4b",
+          "statuses": {
+            "ok": 16
+          },
+          "button_frames": {
+            "right": 192
+          },
+          "jump_press_edges": 0,
+          "median_reply_seconds": 5.9815000000000005,
+          "initial_state": "respawning",
+          "final_state": "alive"
+        }
+      }
+    }
+  ],
+  "models": {
+    "qwen": {
+      "tag": "qwen3:4b",
+      "observed_ollama_id": "359d7dd4bcda",
+      "host": "mini",
+      "installed_manifest_sha256": "31d9857b5705086d352d4d6db04e86c5d0f6a2b5d59a4dc7ce5cdb271ccf9141",
+      "model_layer_sha256": "3e4cb14174460404e7a233e531675303b2fbf7749c02f91864fe311ab6344e4f"
+    },
+    "granite": {
+      "tag": "granite3.3:2b",
+      "observed_ollama_id": "07bd1f170855",
+      "host": "working Mac",
+      "installed_manifest_sha256": "07bd1f170855240f9e162bf54ea494a8bc1c73d8cbd1365d7fccbeb7d2504947"
+    }
+  },
+  "limits": "Controlled snapshots; facts only; shared operator-written adapter; capped trials; no general model ranking."
+}

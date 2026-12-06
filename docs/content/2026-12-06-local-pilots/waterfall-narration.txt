@@ -1,0 +1,6 @@
+Contra's waterfall stage scrolls upward. These tiny local models kept planning to move right.
+We started from a controlled Stage Three save, gave both models the same text facts, then swapped seats. Neither could see the screen.
+In each sixteen-decision trial, the camera advanced zero pixels. Neither player pressed jump.
+The larger model described moving forward in Stage Three, while holding right for every frame.
+Talking about progress was not the same as making progress.
+This was only about three seconds of game time per trial, with no vision. It is a clue about this controller's limits, not proof that these models can never climb.

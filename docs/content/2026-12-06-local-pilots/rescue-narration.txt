@@ -1,0 +1,6 @@
+One teammate is out. The other has one spare life.
+We gave two tiny local language models the same rule: jump to borrow a life. This is a controlled saved state, with game facts but no vision.
+Then we swapped their seats. Each model got sixteen decisions as the eliminated player. Neither pressed jump.
+One model called its eliminated partner out of bounds. The other kept firing while it was out.
+A scripted jump revived the same player within twelve game frames.
+This small test does not rank the models. It shows a gap between reading the game state, talking about teamwork, and choosing the right button.

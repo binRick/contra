@@ -46,3 +46,17 @@ Early protocol smoke trials used bit masks and then variable-duration segments. 
 reasons rejected by the referee, and Granite produced a 4-frame plan where 12 were required. Those trials are retained
 as protocol failures. The final pilot schema constrains one segment to duration 12 and a one-sentence reason, with
 the same constraints for both models. This improves transport reliability without selecting their buttons.
+
+## Render these story drafts
+
+The guarded renderer targets the recorded 2026-12-06 findings and refuses mismatched counts. The full analysis JSON
+stays beside each tape; compact results and narration sources are tracked in `docs/content/2026-12-06-local-pilots/`.
+Generate/check narration with the Kokoro skill, run vo_tails trimming/checks, then on mini:
+
+```
+uv run --with soundfile python scripts/render-local-stories.py --story rescue --tapes /absolute/tapes --assets /absolute/assets --out /absolute/rescue-draft.mp4
+```
+
+Use `--story waterfall` for the second draft. The assets directory contains the narration text and six trimmed WAV
+clips in `voice/`. Final audio checks require the mixing-glitch-free-voiceovers workflow. Start Ollama services and
+reuse an existing SSH forward if present before capturing new trials.
