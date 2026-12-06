@@ -1,5 +1,6 @@
 """Messages the referee sends to a player process (one JSON object per line)."""
 from pathlib import Path
+from typing import Literal
 
 from referee.buttons import GAME_BUTTONS
 from referee.config import Config
@@ -20,29 +21,28 @@ def hello(player: str, side: str, character: str, cfg: Config) -> dict:
     }
 
 
-def decide(decision: int, game_id: str, set_no: int, game_no: int, round_no: int, side: str,
-           character: str, screenshot: Path, facts: Facts, *, attempt: int = 1,
-           last_retained_decision: int = 0) -> dict:
-    """attempt: 1, plus one for each resume of this game. last_retained_decision: the decision the attempt went on
-    from; decisions numbered above it in earlier attempts were asked but never completed, and are void."""
+def decide(decision: int, run_id: str, run_no: int, side: str, character: str, screenshot: Path, facts: Facts,
+           partner_said: list[dict], *, attempt: int = 1, last_retained_decision: int = 0) -> dict:
+    """attempt: 1, plus one for each resume of this run. last_retained_decision: the decision the attempt went on
+    from; decisions numbered above it in earlier attempts were asked but never completed, and are void.
+    partner_said: the partner's recent to_partner messages, oldest first (chat.partner_said)."""
     return {
         "type": "decide",
         "decision": decision,
         "attempt": attempt,
         "last_retained_decision": last_retained_decision,
-        "game_id": game_id,
-        "set": set_no,
-        "game": game_no,
-        "round": round_no,
+        "run_id": run_id,
+        "run": run_no,
         "side": side,
         "character": character,
         "screenshot": str(Path(screenshot).absolute()),
         "facts": facts.to_json(),
+        "partner_said": partner_said,
     }
 
 
-def game_over(game_id: str, winner: str | None) -> dict:
-    return {"type": "game_over", "game_id": game_id, "winner": winner}
+def run_over(run_id: str, outcome: Literal["game_over", "ending"], stage: int) -> dict:
+    return {"type": "run_over", "run_id": run_id, "outcome": outcome, "stage": stage}
 
 
 def bye() -> dict:

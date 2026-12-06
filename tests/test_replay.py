@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from referee.game import GameSpec, Seat, run_game
+from referee.match import GameSpec, Seat, run_game
 from referee.tape import TapeReader
 from replay.rerun import rerun, verify
 

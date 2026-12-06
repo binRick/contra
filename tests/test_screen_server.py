@@ -195,7 +195,7 @@ def test_the_left_panel_is_each_game_s_p1_as_the_seats_swap(tmp_path):
     import dataclasses
 
     from referee.config import load_config
-    from referee.game import GameResult
+    from referee.match import GameResult
     from referee.match import finals_state
 
     cfg = load_config()

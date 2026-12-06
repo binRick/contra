@@ -99,6 +99,8 @@ def main(argv: list[str] | None = None) -> None:
             if args.kind == "chatty" and n % 3 == 0:
                 reply["to_partner"] = f"decision {n}"
             send(reply)
+        elif args.kind == "jump":  # jumps in place: jump held for the first 4 frames of each decision
+            send({"decision": n, "frames": [["jump"] if i < 4 else [] for i in range(frames)], "why": "Jumping."})
         elif args.kind == "down":
             send({"decision": n, "error": "usage_limit", "detail": "test"})
         else:

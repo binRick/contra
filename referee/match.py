@@ -7,11 +7,13 @@ import pwd
 import secrets
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from referee.config import Config
 from referee.emulator import Emulator
-from referee.game import GameResult, GameSpec, ScreenSink, Seat, run_game
+from referee.run import RunResult, RunSpec, ScreenSink, Seat, run_run
 from referee.menus import start_state_path
 from referee.player import configured_player
 from referee.tape import TapeReader
@@ -23,6 +25,43 @@ FINALS_CHARACTERS = ("scorpion", "subzero")  # (P1's, P2's) in every finals game
 SETS = ((1, "claude"), (2, "chatgpt"))  # (set_no, the entrant in seat P1); the other entrant is P2
 DECIDER = {"game_id": "decider", "set_no": 3, "game_no": 1}  # its seats follow the coin flip
 MATCH_FORMAT = 2  # match.json layout: 2 = scores and seats per entrant (seats swap between sets)
+
+
+@dataclass(frozen=True)
+class GameSpec:  # mk's game spec, kept until Task 7 rewrites this module as series.py
+    game_id: str
+    set_no: int
+    game_no: int
+    p1: Seat
+    p2: Seat
+    start_state: Path
+    header_label: str
+    score: tuple[int, int]
+    decider_flip: dict | None = None
+
+
+@dataclass(frozen=True)
+class GameResult:  # mk's game result, kept until Task 7 rewrites this module as series.py
+    game_id: str
+    status: Literal["complete", "paused"]
+    winner: Literal["P1", "P2"] | None
+    rounds: list[str]
+    decisions: int
+    paused_reason: str | None
+    paused_player: str | None
+    winner_player: str | None = None
+
+
+async def run_game(emu: Emulator, spec: GameSpec, cfg: Config, game_dir: Path, screen: ScreenSink | None = None,
+                   resume: bool = False) -> GameResult:
+    """A game as one run (shim until Task 7): a co-op run has no winner."""
+    r = await run_run(emu, RunSpec(spec.game_id, spec.game_no, spec.p1, spec.p2, spec.start_state, spec.header_label),
+                      cfg, game_dir, screen, resume)
+    return _game_result(r)
+
+
+def _game_result(r: RunResult) -> GameResult:
+    return GameResult(r.run_id, r.status, None, [], r.decisions, r.paused_reason, r.paused_player)
 
 
 class EntrantError(ValueError):
@@ -316,7 +355,7 @@ async def run_match(cfg: Config, match_dir: Path, state: MatchState, screen: Scr
             game_dir = match_dir / spec.game_id
             reader = TapeReader(game_dir) if (game_dir / "meta.json").exists() else None
             if reader is not None and (done := reader.result()) is not None:
-                result = GameResult(**done)
+                result = _game_result(RunResult(**done))
             else:
                 result = await run_game(emu, spec, cfg, game_dir, screen, resume=reader is not None)
             state.record(result, spec)

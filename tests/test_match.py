@@ -11,7 +11,7 @@ import pytest
 
 import referee.match as match_mod
 from referee.config import load_config
-from referee.game import GameResult
+from referee.match import GameResult
 from referee.match import (EntrantError, MatchFormatError, MatchState, finals_state, practice_state, resume_match,
                            run_match, verify_finals_entrants)
 from referee.menus import start_state_path
@@ -244,7 +244,7 @@ def test_an_older_practice_match_json_still_loads(tmp_path):
 
 
 def test_decider_meta_records_the_flip(cfg):
-    from referee.game import _meta
+    from referee.run import _meta
 
     s = finals()
     s.decider_flip = {"p1": "chatgpt", "drawn_at": 1}

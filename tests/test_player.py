@@ -171,7 +171,7 @@ async def test_random_is_valid_and_seeded(start):
 
 async def test_notify_and_stop(start):
     p = await start("dummy:idle")
-    await p.notify(protocol.game_over("g", "P1"))
+    await p.notify(protocol.run_over("g", "game_over", 1))
     assert (await p.ask(decide(1), 20)).status == "ok"
     await p.stop()
     assert not p.alive

@@ -30,7 +30,7 @@ from referee.config import Config
 
 DOWN_ERRORS = frozenset({"usage_limit", "auth", "unavailable"})
 DUMMY_ARG = {"random": "--seed", "slow": "--seconds", "crash": "--at", "quit": "--at", "broken": "--n"}
-DUMMY_KINDS = ("idle", "random", "slow", "broken", "crash", "quit", "noisy", "flood", "surrogate", "down", "tape", "chatty", "silent")
+DUMMY_KINDS = ("idle", "random", "slow", "broken", "crash", "quit", "noisy", "flood", "surrogate", "down", "tape", "chatty", "silent", "jump")
 MAX_LINE_BYTES = 64 * 1024  # longest stdout line, not counting its LF; a longer line is broken
 OVERLONG_PREFIX_BYTES = MAX_LINE_BYTES  # an over-long line is judged from this many first bytes only (RULES.md §3)
 READ_CHUNK = 64 * 1024

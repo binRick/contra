@@ -39,6 +39,22 @@ def shots_dir(game_dir: Path, root: Path | None = None) -> Path:
     return game_dir.parent / f"{game_dir.name}.shots"
 
 
+def effective(records: list[dict]) -> list[dict]:
+    """The records that stand: each rollback voids everything after the decision it rolls back to, and a last
+    decision without its frames never completed."""
+    out: list[dict] = []
+    for r in records:
+        if r["type"] == "rollback":
+            k = r["to_decision"]
+            cut = next((i + 1 for i, x in enumerate(out) if x["type"] == "decision" and x["decision"] == k), 0)
+            del out[cut:]
+        else:
+            out.append(r)
+    if out and out[-1]["type"] == "decision" and "frame_hashes" not in out[-1]:
+        out.pop()
+    return out
+
+
 class TapeWriter:
     def __init__(self, game_dir: Path, meta: dict, start_state: bytes | None = None):
         """Open (or reopen) a tape. A new tape gets start_state, when given, before meta.json, so a folder with
@@ -101,17 +117,7 @@ class TapeReader:
         return [json.loads(line.decode("utf-8")) for line in data.split(b"\n") if line.strip()]
 
     def effective_records(self) -> list[dict]:
-        out: list[dict] = []
-        for r in self._raw_records():
-            if r["type"] == "rollback":
-                k = r["to_decision"]
-                cut = next((i + 1 for i, x in enumerate(out) if x["type"] == "decision" and x["decision"] == k), 0)
-                del out[cut:]
-            else:
-                out.append(r)
-        if out and out[-1]["type"] == "decision" and "frame_hashes" not in out[-1]:
-            out.pop()
-        return out
+        return effective(self._raw_records())
 
     def last_completed_decision(self) -> int:
         done = [r["decision"] for r in self.effective_records() if r["type"] == "decision"]

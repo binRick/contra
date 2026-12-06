@@ -1,4 +1,5 @@
-"""The game runner: the decision loop that asks both players, applies their buttons and writes the tape (spec §7.5)."""
+"""The run loop: one co-op run of Contra, asking both players each decision, applying their buttons and writing the
+tape (spec §7.5). A run ends at the first game over (or the ending)."""
 import asyncio
 import hashlib
 import logging
@@ -8,23 +9,21 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
-from referee import protocol
+from referee import chat, protocol
 from referee.buttons import GAME_BUTTONS
 from referee.config import Config
 from referee.emulator import Emulator
-from referee.facts import Facts, Phase, accepts_input, read_facts
+from referee.facts import RUN_ENDED, Facts, Phase, accepts_input, read_facts
 
 from referee.player import (Answer, PlayerDown, PlayerProcess, clear_stale, player_command, player_run_as,
                             run_as_cleanup)
 from referee.screen_state import tape_real_time_ms
 from referee.tape import TapeReader, TapeWriter, shots_dir
 
-ROUNDS_TO_WIN_GAME = 2  # MK rounds, until Task 6 ports the game loop to Contra
-
 SIDES = ("P1", "P2")
 MAX_SKIP_FRAMES = 600  # most frames in one skip record
-MAX_GAME_FRAMES = 30000  # an attempt (a game, or its part after a resume) this long without ending pauses as "stuck"
-SCORING_SETTLE_S = 0.2  # before a game is scored, time for a player's exit to be noticed
+MAX_RUN_FRAMES = 216000  # 1 h of game time per attempt (a run, or its part after a resume) before pausing as "stuck"
+SCORING_SETTLE_S = 0.2  # before a run is scored, time for a player's exit to be noticed
 
 log = logging.getLogger(__name__)
 
@@ -33,32 +32,28 @@ log = logging.getLogger(__name__)
 class Seat:
     player: str  # "claude", "chatgpt" or a dummy label
     spec: str  # player folder or dummy spec, as for player_command
-    character: str
+    character: str  # "bill" | "lance"
 
 
 @dataclass(frozen=True)
-class GameSpec:
-    game_id: str
-    set_no: int
-    game_no: int
+class RunSpec:
+    run_id: str
+    run_no: int
     p1: Seat
     p2: Seat
     start_state: Path
     header_label: str
-    score: tuple[int, int]
-    decider_flip: dict | None = None  # the deciding game's coin flip, recorded in its meta.json
 
 
 @dataclass(frozen=True)
-class GameResult:
-    game_id: str
+class RunResult:
+    run_id: str
     status: Literal["complete", "paused"]
-    winner: Literal["P1", "P2"] | None
-    rounds: list[str]  # the winner of each decided round, in order
+    outcome: Literal["game_over", "ending"] | None  # None while paused
+    stage: int  # the stage the run ended (or paused) on
     decisions: int  # completed decisions on the tape (after any rollback)
     paused_reason: str | None
     paused_player: str | None  # "P1", "P2", "P1,P2", or None when no player is to blame
-    winner_player: str | None = None  # the winning seat's player ("claude", "chatgpt", a dummy label), or None
 
 
 class ScreenSink(Protocol):
@@ -88,23 +83,6 @@ def _wall_ms() -> int:
     return int(time.time() * 1000)
 
 
-class _Rounds:
-    """Round winners, from increments of rounds_won (which drops back to 0 once a game is over)."""
-
-    def __init__(self):
-        self.won: list[str] = []
-        self._seen = (0, 0)
-
-    def see(self, p1_rounds: int, p2_rounds: int) -> None:
-        for side, before, now in zip(SIDES, self._seen, (p1_rounds, p2_rounds)):
-            self.won += [side] * max(0, now - before)
-        self._seen = (p1_rounds, p2_rounds)
-
-    @property
-    def winner(self) -> str | None:
-        return next((s for s in SIDES if self.won.count(s) >= ROUNDS_TO_WIN_GAME), None)
-
-
 def _answer_record(a: Answer) -> dict:
     """seconds is from dispatch to the complete reply line, both on the monotonic clock (t_dispatch, t_receipt)."""
     return {"status": a.status, "seconds": round(a.seconds, 3), "raw": a.raw,
@@ -121,53 +99,52 @@ def _applied(a: Answer, n_frames: int) -> list[list[str]]:
     return [[b for b in GAME_BUTTONS if b in held] for held in a.reply.frames]
 
 
-def _meta(spec: GameSpec, cfg: Config, emu: Emulator) -> dict:
+def _meta(spec: RunSpec, cfg: Config, emu: Emulator) -> dict:
     def seat(s: Seat) -> dict:
         info = cfg.players.get(s.player)
         return {"player": s.player, "spec": s.spec, "character": s.character,
                 "model": info.model if info else None, "effort": info.effort if info else None}
 
     return {
-        "rom_sha1": cfg.rom_sha1, "core_sha1": cfg.core_sha1, "game_id": spec.game_id, "set_no": spec.set_no,
-        "game_no": spec.game_no, "header_label": spec.header_label, "score": list(spec.score),
+        "rom_sha1": cfg.rom_sha1, "core_sha1": cfg.core_sha1, "run_id": spec.run_id, "run_no": spec.run_no,
+        "header_label": spec.header_label,
         "seats": {"P1": seat(spec.p1), "P2": seat(spec.p2)}, "fps": emu.fps, "sample_rate": emu.sample_rate,
         "frames_per_decision": cfg.frames_per_decision, "answer_timeout_s": cfg.answer_timeout_s,
-        "started_wall": _wall_ms(), **({"decider_flip": spec.decider_flip} if spec.decider_flip else {}),
+        "started_wall": _wall_ms(),
     }
 
 
-async def run_game(emu: Emulator, spec: GameSpec, cfg: Config, game_dir: Path, screen: ScreenSink | None = None,
-                   resume: bool = False) -> GameResult:
-    """Play one game (or the rest of a paused one) to its end, or until a player is down. Players are always
-    stopped before this returns."""
-    return await _Game(emu, spec, cfg, Path(game_dir), screen).run(resume)
+async def run_run(emu: Emulator, spec: RunSpec, cfg: Config, run_dir: Path, screen: ScreenSink | None = None,
+                  resume: bool = False) -> RunResult:
+    """Play one run (or the rest of a paused one) to its first game over (or the ending), or until a player is down.
+    Players are always stopped before this returns."""
+    return await _Run(emu, spec, cfg, Path(run_dir), screen).run(resume)
 
 
-class _Game:
-    def __init__(self, emu: Emulator, spec: GameSpec, cfg: Config, game_dir: Path, screen: ScreenSink | None):
-        self.emu, self.spec, self.cfg, self.dir, self.screen = emu, spec, cfg, game_dir, screen
+class _Run:
+    def __init__(self, emu: Emulator, spec: RunSpec, cfg: Config, run_dir: Path, screen: ScreenSink | None):
+        self.emu, self.spec, self.cfg, self.dir, self.screen = emu, spec, cfg, run_dir, screen
         self.seats = {"P1": spec.p1, "P2": spec.p2}
         self.commands = {side: player_command(seat.spec, cfg) for side, seat in self.seats.items()}
-        self.rounds = _Rounds()
-        self.round_no = 0  # the round being played: counts round starts (INTRO -> FIGHTING), drawn rounds too
-        self._intro_seen = False
-        self.failures = dict.fromkeys(SIDES, 0)  # failed answers in a row, per side (reset at each new game)
+        self.stage = 1  # the stage of the last facts read
+        self.decisions: list[dict] = []  # the effective decision records so far (the tape's, then this attempt's)
+        self.failures = dict.fromkeys(SIDES, 0)  # failed answers in a row, per side (reset at each new run)
         self.d = 0  # last completed decision
         self.attempt = 1  # 1, then one more for each resume (after a pause, a down or a crash of the referee)
         self.retained = 0  # the last decision kept from earlier attempts: later decision numbers were voided
         self.cap_from = 0  # frame_count where this attempt began: the stuck cap counts from here
         self.tape: TapeWriter | None = None
-        self.real_time_ms = 0  # REAL TIME this game had before a resume
+        self.real_time_ms = 0  # REAL TIME this run had before a resume
         self.players: dict[str, PlayerProcess] = {}
 
-    async def run(self, resume: bool) -> GameResult:
+    async def run(self, resume: bool) -> RunResult:
         # Nothing from an earlier attempt may still run for either seat (a crashed referee never cleaned up): checked
         # for both before the tape is touched or either player starts; StalePlayerError refuses to go on.
         for side, seat in self.seats.items():
             user = player_run_as(seat.spec, self.cfg)
             await clear_stale(f"{side} ({seat.player})", run_as=user, pid_file=None if user else self._pid_file(side))
         self._open_tape(resume)
-        if hasattr(self.screen, "game_started"):  # optional: lets a live screen follow the match from game to game
+        if hasattr(self.screen, "game_started"):  # optional: lets a live screen follow the series from run to run
             self._show("game_started", self.spec, self.real_time_ms)
         if resume and hasattr(self.screen, "resumed"):  # the wait since the pause is not REAL TIME
             self._show("resumed")
@@ -195,7 +172,7 @@ class _Game:
             await asyncio.gather(*(p.stop() for p in self.players.values()))
 
     def _open_tape(self, resume: bool) -> None:
-        """Set up the tape and load the state the game goes on from."""
+        """Set up the tape and load the state the run goes on from."""
         if resume:
             reader = TapeReader(self.dir)
             self.d = reader.last_completed_decision()
@@ -213,21 +190,21 @@ class _Game:
             self._reset_streaks(resets.get(0, ()))
             for r in records:
                 if r["type"] == "decision":
-                    self.rounds.see(r["facts"]["p1"]["rounds_won"], r["facts"]["p2"]["rounds_won"])
-                    self.round_no = r.get("round", len(self.rounds.won) + 1)
+                    self.decisions.append(r)
+                    self.stage = r.get("stage", self.stage)
                     for s, a in r["answers"].items():  # the failure streaks still count after a resume
                         self.failures[s] = 0 if a["status"] == "ok" else self.failures[s] + 1
                     self._reset_streaks(resets.get(r["decision"], ()))
             lost_pause = [s for s in SIDES if self.failures[s] >= self.cfg.down_after_failures]
             self.emu.load_state(state)
-            self.cap_from = self.emu.frame_count  # a resume gets a fresh MAX_GAME_FRAMES budget
+            self.cap_from = self.emu.frame_count  # a resume gets a fresh MAX_RUN_FRAMES budget
             self.tape = TapeWriter(self.dir, reader.meta)
             if lost_pause:  # the referee stopped between a 10th failure and its pause: the pause is owed, write it
                 reason = "; ".join(f"{s} down: {self.failures[s]} failed answers in a row" for s in lost_pause)
                 self.tape.append({"type": "pause", "reason": reason, "player": ",".join(lost_pause),
                                   "decision": self.d, "at_decision": self.d, "recovered": True})
                 self._reset_streaks(lost_pause)
-            # Anything after the last completed decision (a skip, a pause) is void: the game goes on from its state.
+            # Anything after the last completed decision (a skip, a pause) is void: the run goes on from its state.
             self.tape.append({"type": "rollback", "to_decision": self.d, "reason": "resume"})
             self.attempt = 1 + sum(r["type"] == "resume" for r in reader._raw_records()) + 1
             self.retained = self.d
@@ -243,18 +220,17 @@ class _Game:
         self.emu.load_state(start)
         self.cap_from = self.emu.frame_count
 
-    async def _loop(self) -> GameResult:
+    async def _loop(self) -> RunResult:
         while True:
             await asyncio.sleep(0)  # lets the players' exit watchers run between decisions and skips
             lost = await self._lost()
             if lost:
                 return self._down(self.d, lost)
             f = read_facts(self.emu.ram())
-            self.rounds.see(f.p1.rounds_won, f.p2.rounds_won)
-            self._see_phase(f.phase)
-            if f.phase == Phase.GAME_OVER:
-                return await self._finish()
-            if self.emu.frame_count - self.cap_from >= MAX_GAME_FRAMES:
+            self.stage = f.stage
+            if f.phase in RUN_ENDED:  # the first game over ends the run: no continue is ever selected
+                return await self._finish(f.phase)
+            if self._at_cap():
                 return self._pause("stuck", None)
             if not accepts_input(f.phase):
                 self._skip()
@@ -262,15 +238,6 @@ class _Game:
             paused = await self._decide(f)
             if paused:
                 return paused
-
-    def _see_phase(self, phase: Phase) -> None:
-        """Count round starts: a round starts when the game takes input after an intro. A FINISH HIM, which follows
-        the fight with no intro, stays in the same round. A game with no intro before its first input is in round 1."""
-        if phase == Phase.STAGE_INTRO:  # was MK Phase.INTRO; Task 6 ports this loop
-            self._intro_seen = True
-        elif accepts_input(phase) and (self._intro_seen or self.round_no == 0):
-            self.round_no += 1
-            self._intro_seen = False
 
     def _skip(self) -> None:
         """Run with no buttons while the game ignores input, then log that it did."""
@@ -280,12 +247,11 @@ class _Game:
             if self.screen:
                 self._show("skipped", self.emu.frame_count, self.emu.frame_png())
             phase = read_facts(self.emu.ram()).phase
-            self._see_phase(phase)
-            if accepts_input(phase) or phase == Phase.GAME_OVER or self._at_cap():
+            if accepts_input(phase) or phase in RUN_ENDED or self._at_cap():
                 break
         self.tape.append({"type": "skip", "frame_start": frame_start, "frames": len(hashes), "frame_hashes": hashes})
 
-    async def _decide(self, f: Facts) -> GameResult | None:
+    async def _decide(self, f: Facts) -> RunResult | None:
         """One decision: freeze, ask both, run 12 frames. Returns a result if a player is down."""
         d, n = self.d + 1, self.cfg.frames_per_decision
         png = self.emu.frame_png()
@@ -293,8 +259,9 @@ class _Game:
         player_shot = self._player_screenshot(d, png)
         wall_asked = _wall_ms()
         self._show("asked", d, wall_asked)
-        messages = {s: protocol.decide(d, self.spec.game_id, self.spec.set_no, self.spec.game_no,
-                                       self.round_no, s, self.seats[s].character, player_shot, f,
+        messages = {s: protocol.decide(d, self.spec.run_id, self.spec.run_no, s, self.seats[s].character,
+                                       player_shot, f,
+                                       chat.partner_said(self.decisions, s, d, self.cfg.partner_said_max),
                                        attempt=self.attempt, last_retained_decision=self.retained)
                     for s in SIDES}
         answers, down = await self._ask_both(messages)
@@ -311,16 +278,19 @@ class _Game:
             if self.screen:
                 holding = {s: set(applied[s][i]) for s in SIDES}
                 self._show("frame", self.emu.frame_count, self.emu.frame_png(), i, holding)
-            if read_facts(self.emu.ram()).phase == Phase.GAME_OVER or self._at_cap():
-                break  # the ROM ended the game on this frame, or the frame cap is reached: the rest never runs
+            if read_facts(self.emu.ram()).phase != Phase.PLAYING or self._at_cap():
+                break  # the game stopped taking input on this frame (stage clear, game over), or the frame cap is
+                # reached: the rest never runs. Deaths stay PLAYING.
         applied = {s: b[: len(hashes)] for s, b in applied.items()}
         self.tape.write_state(d, self.emu.save_state())  # before the record, so a record never lacks its state
-        self.tape.append({
-            "type": "decision", "decision": d, "attempt": self.attempt, "round": self.round_no, "frame_start": frame_start, "facts": f.to_json(),
-            "screenshot": shot, "screenshot_sha1": hashlib.sha1(png).hexdigest(), "wall_asked": wall_asked,
-            "answers": {s: _answer_record(a) for s, a in answers.items()}, "applied": applied,
+        record = {
+            "type": "decision", "decision": d, "attempt": self.attempt, "stage": f.stage, "frame_start": frame_start,
+            "facts": f.to_json(), "screenshot": shot, "screenshot_sha1": hashlib.sha1(png).hexdigest(),
+            "wall_asked": wall_asked, "answers": {s: _answer_record(a) for s, a in answers.items()}, "applied": applied,
             "frame_hashes": hashes, "wall_done": _wall_ms(),
-        })
+        }
+        self.tape.append(record)
+        self.decisions.append(record)
         self.d = d
         out = {s: f"{s} down: {self.failures[s]} failed answers in a row" for s in SIDES
                if self.failures[s] >= self.cfg.down_after_failures}
@@ -336,7 +306,7 @@ class _Game:
         The decision closes at the later of the two. A side goes down at the moment its exit is seen, its stdout
         closes, a write to it fails or its error signal is received, all on the one monotonic clock. A down at or
         before the close voids the decision, and is acted on at once: the other side is not waited for. A down after
-        the close leaves the decision standing; the game loop pauses after its frames."""
+        the close leaves the decision standing; the run loop pauses after its frames."""
         tasks = {s: asyncio.create_task(self.players[s].ask(messages[s], self.cfg.answer_timeout_s)) for s in SIDES}
         watch = [asyncio.create_task(p.down_event.wait()) for p in self.players.values()]
         try:
@@ -420,8 +390,8 @@ class _Game:
         return None
 
     def _at_cap(self) -> bool:
-        """This attempt has run MAX_GAME_FRAMES frames: no more run, and unless the game is over it is stuck."""
-        return self.emu.frame_count - self.cap_from >= MAX_GAME_FRAMES
+        """This attempt has run MAX_RUN_FRAMES frames: no more run, and unless the run is over it is stuck."""
+        return self.emu.frame_count - self.cap_from >= MAX_RUN_FRAMES
 
     def _reset_streaks(self, sides) -> None:
         for s in sides:
@@ -429,7 +399,7 @@ class _Game:
                 self.failures[s] = 0
 
     def _player_screenshot(self, d: int, png: bytes) -> Path:
-        """The copy of the screenshot the players are given: in a folder that holds only this game's screenshots,
+        """The copy of the screenshot the players are given: in a folder that holds only this run's screenshots,
         outside the tape (under the shots root when one is configured), so the path a player gets never leads into
         the tape (records.jsonl, logs/). Folders are 755 and files 644, owned by the referee's user: players can read
         them but not change them. The tape keeps its own copy in frames/; nothing reads this folder back."""
@@ -462,11 +432,11 @@ class _Game:
         gone = [s for s, p in self.players.items() if not p.alive]
         return {s: f"{s} down: {await self.players[s].down_reason()}" for s in gone}
 
-    def _down(self, d: int, down: dict[str, str], answers: dict[str, Answer] | None = None) -> GameResult:
-        """Pause; the game will go on from the last completed decision (self.d). Every completed decision stands,
+    def _down(self, d: int, down: dict[str, str], answers: dict[str, Answer] | None = None) -> RunResult:
+        """Pause; the run will go on from the last completed decision (self.d). Every completed decision stands,
         failed answers included. d is the decision that found a player down before its frames ran (it is void, and so
         is its screenshot), or self.d when the down came after a completed decision. The pause record names the
-        decision the game goes on from (at_decision): a resume starts the down side's failure count afresh there."""
+        decision the run goes on from (at_decision): a resume starts the down side's failure count afresh there."""
         reason = "; ".join(down.values())
         self._void_shots(self.d)
         detail = {"decision": d, "at_decision": self.d}
@@ -474,28 +444,28 @@ class _Game:
             detail["answers"] = {s: _answer_record(a) for s, a in answers.items()}
         return self._pause(reason, ",".join(s for s in SIDES if s in down), **detail)
 
-    def _pause(self, reason: str, player: str | None, **detail) -> GameResult:
+    def _pause(self, reason: str, player: str | None, **detail) -> RunResult:
         self.tape.append({"type": "pause", "reason": reason, "player": player, **detail})
-        return GameResult(self.spec.game_id, "paused", None, list(self.rounds.won), self.d, reason, player)
+        return RunResult(self.spec.run_id, "paused", None, self.stage, self.d, reason, player)
 
-    async def _finish(self) -> GameResult:
-        """Score the game, unless a player was lost after its last answer: then it is down like any other. Saving
-        result.json is the scoring point: the game counts from then on (a resume finds it finished), and only then
-        is game_over sent to the players."""
+    async def _finish(self, phase: Phase) -> RunResult:
+        """Score the run, unless a player was lost after its last answer: then it is down like any other. Saving
+        result.json is the scoring point: the run counts from then on (a resume finds it finished), and only then
+        is run_over sent to the players."""
         await asyncio.sleep(SCORING_SETTLE_S)
         lost = await self._lost()
         if lost:
             return self._down(self.d, lost)
-        winner = self.rounds.winner
-        result = GameResult(self.spec.game_id, "complete", winner, list(self.rounds.won), self.d, None, None,
-                            self.seats[winner].player if winner else None)
+        outcome = phase.value  # "game_over" | "ending"
+        result = RunResult(self.spec.run_id, "complete", outcome, self.stage, self.d, None, None)
         self.tape.write_result(asdict(result))  # the scoring point
-        await asyncio.gather(*(p.notify(protocol.game_over(self.spec.game_id, winner)) for p in self.players.values()))
+        await asyncio.gather(*(p.notify(protocol.run_over(self.spec.run_id, outcome, self.stage))
+                               for p in self.players.values()))
         self.tape.prune_states()
         return result
 
     def _show(self, method: str, *args) -> None:
-        """Tell the screen, if there is one. A failing screen is logged and never changes the game."""
+        """Tell the screen, if there is one. A failing screen is logged and never changes the run."""
         if self.screen is None:
             return
         try:

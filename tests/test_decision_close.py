@@ -8,12 +8,10 @@ import sys
 import time
 from pathlib import Path
 
-from referee import game as game_mod
 from referee import protocol
-from referee.game import GameSpec, Seat
+from referee import run as run_mod
 from referee.player import PlayerProcess
-
-pytestmark = pytest.mark.skip(reason="ported in Task 6")
+from referee.run import RunSpec, Seat
 
 IDLE = 'json.dumps({"decision": n, "frames": [[]] * 12, "why": "Standing still."})'
 
@@ -33,12 +31,11 @@ def player(before: float = 0.0, after: float | None = None, reply: str = IDLE) -
 
 
 async def game(cfg, tmp_path, p1: list[str], p2: list[str]):
-    spec = GameSpec("t", 1, 1, Seat("a", "dummy:idle", "scorpion"), Seat("b", "dummy:idle", "subzero"), Path("x"),
-                    "T", (0, 0))
-    g = game_mod._Game(None, spec, cfg, tmp_path, None)
+    spec = RunSpec("t", 1, Seat("a", "dummy:idle", "bill"), Seat("b", "dummy:idle", "lance"), Path("x"), "T")
+    g = run_mod._Run(None, spec, cfg, tmp_path, None)
     g.players = {s: PlayerProcess(s, s, cmd, tmp_path, tmp_path / f"{s}.log") for s, cmd in (("P1", p1), ("P2", p2))}
     for s, p in g.players.items():
-        await p.start(protocol.hello(s, s, "scorpion", cfg), grace_s=0.2)
+        await p.start(protocol.hello(s, s, "bill", cfg), grace_s=0.2)
     return g
 
 
