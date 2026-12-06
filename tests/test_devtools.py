@@ -36,9 +36,9 @@ def search(frames):
 
 
 def test_parse_script():
-    assert parse_script("60:right|-;10:HP+LP|-;30:-|left") == [
+    assert parse_script("60:right|-;10:fire+jump|-;30:-|left") == [
         (60, ["right"], []),
-        (10, ["HP", "LP"], []),
+        (10, ["fire", "jump"], []),
         (30, [], ["left"]),
     ]
     assert parse_script("5:START|SELECT") == [(5, ["START"], ["SELECT"])]
@@ -58,8 +58,8 @@ def test_run_script_steps_masks_and_reports_frames():
         def step_raw(self, a, b):
             calls.append((a, b))
 
-    run_script(E(), parse_script("2:HP+START|-;1:-|left"), seen.append)
-    assert calls == [(to_mask(["HP"]) | 1 << JOYPAD_START, 0)] * 2 + [(0, to_mask(["left"]))]
+    run_script(E(), parse_script("2:fire+START|-;1:-|left"), seen.append)
+    assert calls == [(to_mask(["fire"]) | 1 << JOYPAD_START, 0)] * 2 + [(0, to_mask(["left"]))]
     assert seen == [1, 2, 3]
 
 

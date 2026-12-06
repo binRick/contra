@@ -105,7 +105,8 @@ class _Rounds:
 def _answer_record(a: Answer) -> dict:
     """seconds is from dispatch to the complete reply line, both on the monotonic clock (t_dispatch, t_receipt)."""
     return {"status": a.status, "seconds": round(a.seconds, 3), "raw": a.raw,
-            "say": a.reply.say if a.reply else None, "reason": a.error, "discarded": a.discarded,
+            "why": a.reply.why if a.reply else None,
+            "to_partner": a.reply.to_partner if a.reply else None, "reason": a.error, "discarded": a.discarded,
             "t_dispatch": None if a.dispatched is None else round(a.dispatched, 4),
             "t_receipt": None if a.received is None else round(a.received, 4)}
 
@@ -170,7 +171,8 @@ class _Game:
         n = self.cfg.frames_per_decision
         self.players = {
             side: PlayerProcess(seat.player, side, *self.commands[side], self.dir / "logs" / f"{side}.log",
-                                frames_per_decision=n, say_max_chars=self.cfg.say_max_chars,
+                                frames_per_decision=n, why_max=self.cfg.why_max_chars,
+                                to_partner_max=self.cfg.to_partner_max_chars,
                                 cleanup=self._cleanup(seat),
                                 pid_file=None if player_run_as(seat.spec, self.cfg) else self._pid_file(side))
             for side, seat in self.seats.items()

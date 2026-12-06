@@ -15,7 +15,8 @@ def hello(player: str, side: str, character: str, cfg: Config) -> dict:
         "buttons": list(GAME_BUTTONS),
         "frames_per_decision": cfg.frames_per_decision,
         "answer_timeout_s": cfg.answer_timeout_s,
-        "say_max_chars": cfg.say_max_chars,
+        "why_max_chars": cfg.why_max_chars,
+        "to_partner_max_chars": cfg.to_partner_max_chars,
     }
 
 

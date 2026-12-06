@@ -11,19 +11,19 @@ from referee.tape import TapeReader
 
 DIRECTIONS = ((), ("up",), ("down",), ("left",), ("right",),
               ("up", "left"), ("up", "right"), ("down", "left"), ("down", "right"))
-ATTACKS = (None, "HP", "LP", "HK", "LK", "BL")
+ACTIONS = (None, "jump", "fire")
 
 
 def idle(n: int, frames: int) -> dict:
-    return {"decision": n, "frames": [[] for _ in range(frames)], "say": "Standing still."}
+    return {"decision": n, "frames": [[] for _ in range(frames)], "why": "Standing still."}
 
 
 def random_reply(n: int, frames: int, rng: random.Random) -> dict:
     out = []
     for _ in range(frames):
-        attack = rng.choice(ATTACKS)
-        out.append([*rng.choice(DIRECTIONS), *([attack] if attack else [])])
-    return {"decision": n, "frames": out, "say": "Random buttons."}
+        action = rng.choice(ACTIONS)
+        out.append([*rng.choice(DIRECTIONS), *([action] if action else [])])
+    return {"decision": n, "frames": out, "why": "Random buttons."}
 
 
 def tape_buttons(game_dir: Path, side: str) -> dict[int, list[list[str]]]:
@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> None:
         elif args.kind == "tape":
             block = replay.get(n, [])  # by the decision asked for, so a resumed game picks up where it left off
             block = [list(f) for f in block] + [[] for _ in range(frames - len(block))]  # a cut last block, padded
-            send({"decision": n, "frames": block, "say": "Replaying tape."})
+            send({"decision": n, "frames": block, "why": "Replaying tape."})
         elif args.kind == "slow":
             time.sleep(args.seconds)
             send(idle(n, frames))
@@ -82,18 +82,23 @@ def main(argv: list[str] | None = None) -> None:
             send(idle(n, frames))
             sys.exit(0)
         elif args.kind == "flood":  # thousands of replies to an expired decision and 1 MB of stderr, then a reply
-            sys.stdout.write((json.dumps({"decision": n - 1, "say": "x" * 200}) + "\n") * 5000)
+            sys.stdout.write((json.dumps({"decision": n - 1, "why": "x" * 100}) + "\n") * 5000)
             sys.stderr.write(("y" * 1023 + "\n") * 1024)
             sys.stderr.flush()
             send(idle(n, frames))
         elif args.kind == "surrogate":  # lone-surrogate JSON escapes in a button name, then in an error value
             bad = chr(0xD800)  # json.dumps writes it as an escape
-            send({"decision": n, "frames": [[bad]] * frames, "say": "x."} if n % 2 else {"decision": n, "error": bad})
+            send({"decision": n, "frames": [[bad]] * frames, "why": "x."} if n % 2 else {"decision": n, "error": bad})
         elif args.kind == "noisy":
             send("NOISY DUMMY v1 -- not a reply")
             sys.stderr.write(("x" * 1023 + "\n") * 1024)
             sys.stderr.flush()
             send(idle(n, frames))
+        elif args.kind in ("chatty", "silent"):  # chatty talks to its partner on every 3rd decision
+            reply = idle(n, frames)
+            if args.kind == "chatty" and n % 3 == 0:
+                reply["to_partner"] = f"decision {n}"
+            send(reply)
         elif args.kind == "down":
             send({"decision": n, "error": "usage_limit", "detail": "test"})
         else:

@@ -131,8 +131,9 @@ class TapeReader:
 # The referee's own reasons for a failed answer. Any other reason quotes the player (an "error:<value>" reply, an
 # unknown button name) and is blanked in training copies.
 _FIXED_REASONS = frozenset({
-    "json", "utf8", "line_too_long", "shape", "decision:mismatch", "frames:count", "frames:opposite", "say:empty",
-    "say:too_long", "say:utf8", "say:line_break", "say:multi_sentence", "late", "usage_limit", "auth", "unavailable", "not_running", "exit", "stdout_closed", "stdin_closed",
+    "json", "utf8", "line_too_long", "shape", "decision:mismatch", "frames:count", "frames:opposite", "why:empty",
+    "why:too_long", "why:utf8", "why:line_break", "why:multi_sentence", "to_partner:too_long", "to_partner:utf8",
+    "to_partner:line_break", "late", "usage_limit", "auth", "unavailable", "not_running", "exit", "stdout_closed", "stdin_closed",
 })
 _FIXED_REASON = re.compile(r"(exit:-?\d+|start:[A-Za-z]+)")
 # What a training copy keeps of a game folder. Everything else (logs/ with both players' stderr, stray files) stays out.
@@ -189,7 +190,7 @@ def strip_sentences(src: Path, dst: Path) -> None:
     out = []
     for r in TapeReader(src)._raw_records():
         for ans in (r.get("answers") or {}).values():
-            for key in ("say", "raw"):
+            for key in ("why", "to_partner", "raw"):
                 if key in ans:
                     ans[key] = ""
             if "discarded" in ans:

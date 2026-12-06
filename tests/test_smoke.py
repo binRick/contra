@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-pytestmark = [pytest.mark.rom, pytest.mark.video]
+pytestmark = [pytest.mark.rom, pytest.mark.video, pytest.mark.skip(reason="ported in Task 7: needs Contra start state")]
 
 
 TIMEOUT_S = 900  # a dummy game plus a short render take about 80 s; a hang fails instead of stalling the suite

@@ -30,7 +30,7 @@ from referee.config import Config
 
 DOWN_ERRORS = frozenset({"usage_limit", "auth", "unavailable"})
 DUMMY_ARG = {"random": "--seed", "slow": "--seconds", "crash": "--at", "quit": "--at", "broken": "--n"}
-DUMMY_KINDS = ("idle", "random", "slow", "broken", "crash", "quit", "noisy", "flood", "surrogate", "down", "tape")
+DUMMY_KINDS = ("idle", "random", "slow", "broken", "crash", "quit", "noisy", "flood", "surrogate", "down", "tape", "chatty", "silent")
 MAX_LINE_BYTES = 64 * 1024  # longest stdout line, not counting its LF; a longer line is broken
 OVERLONG_PREFIX_BYTES = MAX_LINE_BYTES  # an over-long line is judged from this many first bytes only (RULES.md §3)
 READ_CHUNK = 64 * 1024
@@ -310,12 +310,13 @@ class PlayerProcess:
     """One long-running player talking JSON lines over stdin/stdout. stderr goes to log_path."""
 
     def __init__(self, name: str, side: str, cmd: list[str], cwd: Path, log_path: Path, *,
-                 frames_per_decision: int = 12, say_max_chars: int = 200, cleanup: list[str] | None = None,
+                 frames_per_decision: int = 12, why_max: int = 120, to_partner_max: int = 200,
+                 cleanup: list[str] | None = None,
                  pid_file: Path | None = None):
         """cleanup: a command that kills the player when the referee's signals can't (a run_as player). stop() runs
         it after the bye grace, before signalling, and once more at the end; "{pgid}" in it is replaced by the group id."""
         self.name, self.side, self.cmd, self.cwd, self.log_path = name, side, cmd, Path(cwd), Path(log_path)
-        self.frames_per_decision, self.say_max_chars = frames_per_decision, say_max_chars
+        self.frames_per_decision, self.why_max, self.to_partner_max = frames_per_decision, why_max, to_partner_max
         self.cleanup = cleanup
         self.pid_file = pid_file  # where a local player's process group is noted while it runs (see clear_stale)
         self._proc: asyncio.subprocess.Process | None = None
@@ -551,7 +552,8 @@ class PlayerProcess:
                 return self._answer("down", None, text, err, seconds, dispatched, received)
             shown = safe_text(err) if isinstance(err, str) else shown_json(err)
             return self._answer("broken", None, text, f"error:{shown}", seconds, dispatched, received)
-        reply, reason = validate_reply(parsed, decision, self.frames_per_decision, self.say_max_chars)
+        reply, reason = validate_reply(parsed, decision, self.frames_per_decision, self.why_max,
+                                       self.to_partner_max)
         if reply is None:
             return self._answer("broken", None, text, reason, seconds, dispatched, received)
         return self._answer("ok", reply, text, None, seconds, dispatched, received)

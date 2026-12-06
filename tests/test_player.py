@@ -14,8 +14,6 @@ from referee import protocol
 from referee.player import (DISCARDED_MAX, KEEP_MAX, MAX_LINE_BYTES, Answer, PlayerDown, PlayerProcess, player_command,
                             player_run_as, run_as_cleanup)
 
-pytestmark = pytest.mark.skip(reason="ported in Task 3")
-
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -32,8 +30,8 @@ async def start(cfg, tmp_path):
     async def _start(spec: str | list[str], name: str = "dummy") -> PlayerProcess:
         cmd, cwd = player_command(spec, cfg) if isinstance(spec, str) else (spec, tmp_path)
         p = PlayerProcess(name, "P1", cmd, cwd, tmp_path / f"{name}-{len(started)}.log",
-                          frames_per_decision=cfg.frames_per_decision, say_max_chars=cfg.say_max_chars)
-        await p.start(protocol.hello(name, "P1", "scorpion", cfg), grace_s=0.2)
+                          frames_per_decision=cfg.frames_per_decision, why_max=cfg.why_max_chars, to_partner_max=cfg.to_partner_max_chars)
+        await p.start(protocol.hello(name, "P1", "contra", cfg), grace_s=0.2)
         started.append(p)
         return p
 
@@ -58,7 +56,7 @@ def py(script: str) -> list[str]:
 async def test_ok_reply(start):
     a = await (await start("dummy:idle")).ask(decide(1), 20)
     assert isinstance(a, Answer)
-    assert a.status == "ok" and len(a.reply.frames) == 12 and a.reply.say == "Standing still."
+    assert a.status == "ok" and len(a.reply.frames) == 12 and a.reply.why == "Standing still."
     assert a.error is None and a.discarded == [] and json.loads(a.raw)["decision"] == 1 and a.seconds < 20
 
 
@@ -83,7 +81,7 @@ async def test_broken_for_n_decisions_then_valid(start):
 
 
 async def test_invalid_reply_is_broken_with_reason(start):
-    p = await start(py("print(json.dumps({'decision': n, 'frames': [[]], 'say': 'Hi.'}))"))
+    p = await start(py("print(json.dumps({'decision': n, 'frames': [[]], 'why': 'Hi.'}))"))
     a = await p.ask(decide(1), 20)
     assert a.status == "broken" and a.error == "frames:count"
 
@@ -149,11 +147,18 @@ async def test_stop_kills_a_hung_player_and_its_children(start):
 
 async def test_stale_decision_is_discarded_not_answered(start):
     p = await start(py(
-        "print(json.dumps({'decision': n - 1, 'frames': [[]] * 12, 'say': 'Old.'}))\n"
-        "    print(json.dumps({'decision': n, 'frames': [['BL']] * 12, 'say': 'New.'}))"
+        "print(json.dumps({'decision': n - 1, 'frames': [[]] * 12, 'why': 'Old.'}))\n"
+        "    print(json.dumps({'decision': n, 'frames': [['jump']] * 12, 'why': 'New.'}))"
     ))
     a = await p.ask(decide(5), 20)
-    assert a.status == "ok" and a.reply.say == "New." and [json.loads(d)["decision"] for d in a.discarded] == [4]
+    assert a.status == "ok" and a.reply.why == "New." and [json.loads(d)["decision"] for d in a.discarded] == [4]
+
+
+async def test_chatty_talks_every_third_decision_and_silent_never(start):
+    chatty, silent = await start("dummy:chatty"), await start("dummy:silent")
+    said = [(await chatty.ask(decide(n), 20)).reply.to_partner for n in (1, 2, 3)]
+    assert said == ["", "", "decision 3"]
+    assert [(await silent.ask(decide(n), 20)).reply.to_partner for n in (1, 2, 3)] == ["", "", ""]
 
 
 async def test_random_is_valid_and_seeded(start):
@@ -189,18 +194,18 @@ async def test_early_exit_raises_on_start(tmp_path):
 async def test_reply_to_an_expired_decision_is_discarded_and_the_wait_goes_on(start):
     p = await start(py(
         "print(json.dumps({'decision': n - 1, 'error': 'usage_limit'}))\n"
-        "    print(json.dumps({'decision': n, 'frames': [['BL']] * 12, 'say': 'New.'}))"
+        "    print(json.dumps({'decision': n, 'frames': [['jump']] * 12, 'why': 'New.'}))"
     ))
     a = await p.ask(decide(5), 20)
-    assert a.status == "ok" and a.reply.say == "New." and len(a.discarded) == 1
+    assert a.status == "ok" and a.reply.why == "New." and len(a.discarded) == 1
 
 
 @pytest.mark.parametrize("first, reason", [
-    ("{'decision': n + 1, 'frames': [[]] * 12, 'say': 'Ahead.'}", "decision:mismatch"),
-    ("{'frames': [[]] * 12, 'say': 'No number.'}", "shape"),
-    ("{'decision': True, 'frames': [[]] * 12, 'say': 'Bool.'}", "shape"),
-    ("{'decision': str(n), 'frames': [[]] * 12, 'say': 'String.'}", "shape"),
-    ("{'decision': float(n), 'frames': [[]] * 12, 'say': 'Float.'}", "shape"),
+    ("{'decision': n + 1, 'frames': [[]] * 12, 'why': 'Ahead.'}", "decision:mismatch"),
+    ("{'frames': [[]] * 12, 'why': 'No number.'}", "shape"),
+    ("{'decision': True, 'frames': [[]] * 12, 'why': 'Bool.'}", "shape"),
+    ("{'decision': str(n), 'frames': [[]] * 12, 'why': 'String.'}", "shape"),
+    ("{'decision': float(n), 'frames': [[]] * 12, 'why': 'Float.'}", "shape"),
     ("{'error': 'usage_limit'}", "shape"),
     ("{'decision': True, 'error': 'usage_limit'}", "shape"),
     ("{'decision': n + 1, 'error': 'usage_limit'}", "decision:mismatch"),
@@ -210,20 +215,20 @@ async def test_any_other_decision_mismatch_is_broken_at_once(start, first, reaso
     does not replace it, and the down form needs the current integer decision too."""
     p = await start(py(
         f"if n == 5: print(json.dumps({first})); sys.stdout.flush(); import time; time.sleep(0.5)\n"
-        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Second try.' if n == 5 else 'Fine.'}))"
+        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Second try.' if n == 5 else 'Fine.'}))"
     ))
     t0 = time.monotonic()
     a = await p.ask(decide(5), 20)
     assert a.status == "broken" and a.error == reason and time.monotonic() - t0 < 0.45
     await asyncio.sleep(0.8)
     b = await p.ask(decide(6), 20)
-    assert b.status == "ok" and [json.loads(d)["say"] for d in b.discarded] == ["Second try."]
+    assert b.status == "ok" and [json.loads(d)["why"] for d in b.discarded] == ["Second try."]
 
 
 # --- the wire (audit finding 6) ---
 
 async def test_invalid_utf8_is_broken(start):
-    p = await start(py("sys.stdout.flush(); sys.stdout.buffer.write(b'\\xff' + json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'x.'}).encode() + b'\\n')"))
+    p = await start(py("sys.stdout.flush(); sys.stdout.buffer.write(b'\\xff' + json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'x.'}).encode() + b'\\n')"))
     a = await p.ask(decide(1), 20)
     assert a.status == "broken" and a.error == "utf8"
 
@@ -236,7 +241,7 @@ async def test_blank_line_is_broken(start):
 
 async def test_overlong_line_is_broken_and_the_next_decision_is_fine(start):
     p = await start(py(f"if n == 1: print('a' * {MAX_LINE_BYTES + 1})\n"
-                       "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'x.'}))"))
+                       "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'x.'}))"))
     a = await p.ask(decide(1), 20)
     assert a.status == "broken" and a.error == "line_too_long"
     b = await p.ask(decide(2), 20)
@@ -244,8 +249,8 @@ async def test_overlong_line_is_broken_and_the_next_decision_is_fine(start):
 
 
 async def test_a_line_of_exactly_the_limit_is_read(start):
-    pad = MAX_LINE_BYTES - len(json.dumps({"decision": 1, "frames": [[]] * 12, "say": "x.", "pad": ""}))
-    p = await start(py(f"print(json.dumps({{'decision': n, 'frames': [[]] * 12, 'say': 'x.', 'pad': ' ' * {pad}}}))"))
+    pad = MAX_LINE_BYTES - len(json.dumps({"decision": 1, "frames": [[]] * 12, "why": "x.", "pad": ""}))
+    p = await start(py(f"print(json.dumps({{'decision': n, 'frames': [[]] * 12, 'why': 'x.', 'pad': ' ' * {pad}}}))"))
     a = await p.ask(decide(1), 20)
     assert a.status == "ok" and len(a.raw.encode()) == MAX_LINE_BYTES
 
@@ -257,22 +262,22 @@ async def test_a_line_read_before_dispatch_is_stale(start):
     p = await start([sys.executable, "-c", (
         "import json, sys, time\n"
         "sys.stdin.readline(); time.sleep(0.4)\n"
-        "print(json.dumps({'decision': 1, 'frames': [[]] * 12, 'say': 'Early.'}), flush=True)\n"
+        "print(json.dumps({'decision': 1, 'frames': [[]] * 12, 'why': 'Early.'}), flush=True)\n"
         "for line in sys.stdin:\n"
         "    m = json.loads(line)\n"
         "    if m['type'] == 'decide':\n"
-        "        print(json.dumps({'decision': m['decision'], 'frames': [[]] * 12, 'say': 'Real.'}), flush=True)\n"
+        "        print(json.dumps({'decision': m['decision'], 'frames': [[]] * 12, 'why': 'Real.'}), flush=True)\n"
     )])
     time.sleep(1.0)  # the early line is read by the reader thread, but the loop does not look at it yet
     a = await p.ask(decide(1), 20)
-    assert a.status == "ok" and a.reply.say == "Real." and a.received >= a.dispatched
-    assert [json.loads(d)["say"] for d in a.discarded] == ["Early."]
+    assert a.status == "ok" and a.reply.why == "Real." and a.received >= a.dispatched
+    assert [json.loads(d)["why"] for d in a.discarded] == ["Early."]
 
 
-async def test_say_is_checked_as_sent(start):
-    p = await start(py("print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Block.\\r'}))"))
+async def test_why_is_checked_as_sent(start):
+    p = await start(py("print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Block.\\r'}))"))
     a = await p.ask(decide(1), 20)
-    assert a.status == "broken" and a.error == "say:line_break"
+    assert a.status == "broken" and a.error == "why:line_break"
 
 
 # --- sign-off round 1 ---
@@ -281,7 +286,7 @@ LONE_SURROGATE = "\\" + "ud800"  # the six characters of a JSON escape for a lon
 
 
 @pytest.mark.parametrize("reply, reason", [
-    ("{'decision': n, 'frames': [['HP', '" + LONE_SURROGATE + "']] * 12, 'say': 'x.'}", "frames:unknown:" + LONE_SURROGATE),
+    ("{'decision': n, 'frames': [['fire', '" + LONE_SURROGATE + "']] * 12, 'why': 'x.'}", "frames:unknown:" + LONE_SURROGATE),
     ("{'decision': n, 'error': '" + LONE_SURROGATE + "'}", "error:" + LONE_SURROGATE),
     ("{'decision': n, 'error': ['" + LONE_SURROGATE + "']}", 'error:["' + LONE_SURROGATE + '"]'),
 ])
@@ -294,9 +299,9 @@ async def test_lone_surrogates_give_recordable_reasons(start, reply, reason):
 
 
 @pytest.mark.parametrize("line", [
-    '{"decision": 1, "frames": [[]], "say": "x.", "pad": NaN}',
-    '{"decision": 1, "frames": [[]], "say": "x.", "pad": Infinity}',
-    '{"decision": 1, "frames": [[]], "say": "x.", "pad": -Infinity}',
+    '{"decision": 1, "frames": [[]], "why": "x.", "pad": NaN}',
+    '{"decision": 1, "frames": [[]], "why": "x.", "pad": Infinity}',
+    '{"decision": 1, "frames": [[]], "why": "x.", "pad": -Infinity}',
     '{"decision": 1, "pad": ' + "[" * 30000 + "]" * 30000 + "}",  # deeper than the parser goes, under 64 KiB
 ])
 async def test_non_standard_or_too_deep_json_is_broken(start, line):
@@ -318,7 +323,7 @@ async def test_an_over_long_line_is_timed_by_its_line_feed(start):
 async def test_an_over_long_reply_to_an_earlier_decision_is_stale(start):
     p = await start(py(
         f"print(json.dumps({{'decision': n - 1, 'pad': 'x' * {MAX_LINE_BYTES}}}))\n"
-        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Fine.'}))"))
+        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Fine.'}))"))
     a = await p.ask(decide(5), 20)
     assert a.status == "ok" and a.discarded == ["<line too long>"]
 
@@ -330,7 +335,7 @@ async def test_an_over_long_reply_to_an_earlier_decision_is_stale(start):
 async def test_an_over_long_line_is_stale_only_with_a_json_integer_decision(start, token, stale):
     p = await start(py(
         f"sys.stdout.write('{{\"decision\": {token}, \"pad\": \"' + 'x' * {MAX_LINE_BYTES} + '\"}}\\n')\n"
-        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Fine.'}))"))
+        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Fine.'}))"))
     a = await p.ask(decide(5), 20)
     if stale:
         assert a.status == "ok" and a.discarded == ["<line too long>"]
@@ -346,7 +351,7 @@ async def test_an_over_long_line_is_stale_only_if_its_whole_start_is_in_the_pref
     spaces = comma_at - len(head)  # the "," is the byte at index comma_at
     p = await start(py(
         f"sys.stdout.write({head!r} + ' ' * {spaces} + ', \"pad\": \"' + 'x' * 100 + '\"}}\\n')\n"
-        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Fine.'}))"))
+        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Fine.'}))"))
     a = await p.ask(decide(5), 20)
     if stale:
         assert a.status == "ok" and a.discarded == ["<line too long>"]
@@ -358,9 +363,9 @@ async def test_an_over_long_line_is_stale_only_if_its_whole_start_is_in_the_pref
 async def test_a_decision_number_over_4300_digits_is_compared_by_value(start, digits):
     """Python's int() refuses more than 4300 digits; the referee reads the number anyway. A huge negative one is an
     expired decision (ignored, the wait goes on); a huge positive one is higher than the current one (broken)."""
-    line = '{"decision": ' + digits + ', "frames": [], "say": "x."}'
+    line = '{"decision": ' + digits + ', "frames": [], "why": "x."}'
     p = await start(py(f"print({line!r})\n"
-                       "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Fine.'}))"))
+                       "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Fine.'}))"))
     a = await p.ask(decide(5), 20)
     if digits.startswith("-"):
         assert a.status == "ok" and len(a.discarded) == 1
@@ -387,7 +392,7 @@ async def test_a_reply_received_in_time_is_not_late_while_the_reader_parses_it(s
         return real(data, overlong)
 
     monkeypatch.setattr(player_mod, "_classify", slow)
-    p = await start(py("print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Quick.'}))"))
+    p = await start(py("print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Quick.'}))"))
     a = await p.ask(decide(1), 0.3)
     assert a.status == "ok" and a.seconds < 0.3
 
@@ -395,9 +400,9 @@ async def test_a_reply_received_in_time_is_not_late_while_the_reader_parses_it(s
 async def test_the_answer_is_never_dropped_behind_stale_lines(start):
     p = await start(py(
         f"sys.stdout.write((json.dumps({{'decision': 0}}) + '\\n') * {KEEP_MAX * 20})\n"
-        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'say': 'Here.'}))"))
+        "    print(json.dumps({'decision': n, 'frames': [[]] * 12, 'why': 'Here.'}))"))
     a = await p.ask(decide(3), 20)
-    assert a.status == "ok" and a.reply.say == "Here." and len(a.discarded) <= DISCARDED_MAX
+    assert a.status == "ok" and a.reply.why == "Here." and len(a.discarded) <= DISCARDED_MAX
 
 
 async def test_stdout_eof_is_down_at_once(start):
@@ -448,7 +453,7 @@ async def test_stdout_closed_while_alive_is_down(start):
 async def test_stop_runs_the_cleanup_command(cfg, tmp_path):
     p = PlayerProcess("x", "P1", *player_command("dummy:idle", cfg), tmp_path / "l",
                       cleanup=["touch", str(tmp_path / "cleaned-{pgid}")])
-    await p.start(protocol.hello("x", "P1", "scorpion", cfg), grace_s=0.2)
+    await p.start(protocol.hello("x", "P1", "contra", cfg), grace_s=0.2)
     await p.stop()
     assert (tmp_path / f"cleaned-{p.pid}").exists()
 
@@ -595,7 +600,7 @@ async def test_a_local_player_notes_its_group_while_it_runs(cfg, tmp_path):
     cmd, cwd = player_command("dummy:idle", cfg)
     pid_file = tmp_path / "logs" / "P1.pid"
     p = PlayerProcess("idle", "P1", cmd, cwd, tmp_path / "idle.log", pid_file=pid_file)
-    await p.start(protocol.hello("idle", "P1", "scorpion", cfg), grace_s=0.2)
+    await p.start(protocol.hello("idle", "P1", "contra", cfg), grace_s=0.2)
     try:
         assert json.loads(pid_file.read_text())["pgid"] == p.pid
     finally:

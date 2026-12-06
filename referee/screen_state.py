@@ -54,7 +54,7 @@ class _Side:
         status = a.status if a.status in ("ok", "late") else "broken"
         if self.current is not None:
             self.previous = ([self.current] + self.previous)[:PREVIOUS_MAX]
-        say = a.reply.say if status == "ok" and a.reply else ""
+        say = a.reply.why if status == "ok" and a.reply else ""
         self.current = {"decision": decision, "say": say, "seconds": a.seconds, "status": status}
         self.plan = [_ordered(f) for f in a.reply.frames] if status == "ok" else [[] for _ in range(n_frames)]
         self.plan_status = status

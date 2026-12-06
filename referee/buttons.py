@@ -5,17 +5,19 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-# libretro joypad ids. SNES mapping: Y = HP, B = LP, X = HK, A = LK, L = BL.
+# libretro joypad ids. NES mapping: A = jump, B = fire. The NES pad has no X, Y, L or R.
 JOYPAD_B, JOYPAD_Y, JOYPAD_SELECT, JOYPAD_START = 0, 1, 2, 3
 JOYPAD_UP, JOYPAD_DOWN, JOYPAD_LEFT, JOYPAD_RIGHT = 4, 5, 6, 7
-JOYPAD_A, JOYPAD_X, JOYPAD_L, JOYPAD_R = 8, 9, 10, 11
+JOYPAD_A = 8
 
-GAME_BUTTONS = ("up", "down", "left", "right", "HP", "LP", "HK", "LK", "BL")
+GAME_BUTTONS = ("up", "down", "left", "right", "jump", "fire")
 
 BUTTON_BITS = {
     "up": 1 << JOYPAD_UP, "down": 1 << JOYPAD_DOWN, "left": 1 << JOYPAD_LEFT, "right": 1 << JOYPAD_RIGHT,
-    "HP": 1 << JOYPAD_Y, "LP": 1 << JOYPAD_B, "HK": 1 << JOYPAD_X, "LK": 1 << JOYPAD_A, "BL": 1 << JOYPAD_L,
+    "jump": 1 << JOYPAD_A, "fire": 1 << JOYPAD_B,
 }
+# Only menus and devtools press these; a player's reply may not.
+MENU_BUTTONS = {"start": JOYPAD_START, "select": JOYPAD_SELECT}
 
 
 def safe_text(s: str) -> str:
@@ -113,15 +115,41 @@ def is_one_sentence(s: str) -> bool:
 class Reply:
     decision: int
     frames: tuple[frozenset[str], ...]
-    say: str
+    why: str
+    to_partner: str = ""  # "" when the player sent nothing (or only white space)
 
 
-def validate_reply(raw: Any, expected_decision: int, n_frames: int = 12, say_max: int = 200) -> tuple[Reply | None, str | None]:
+def _check_text(text: str, field: str, max_chars: int, *, one_sentence: bool) -> str | None:
+    """The reason text is not acceptable, or None. Checked exactly as sent. White space is whatever str.isspace()
+    accepts (RULES.md section 5)."""
+    if all(c.isspace() for c in text):  # empty, or only white space
+        return f"{field}:empty"
+    return _check_nonblank(text, field, max_chars, one_sentence=one_sentence)
+
+
+def _check_nonblank(text: str, field: str, max_chars: int, *, one_sentence: bool) -> str | None:
+    if len(text) > max_chars:
+        return f"{field}:too_long"
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate written as a JSON escape
+        return f"{field}:utf8"
+    if has_line_break(text):
+        return f"{field}:line_break"
+    if one_sentence and not is_one_sentence(text):
+        return f"{field}:multi_sentence"
+    return None
+
+
+def validate_reply(raw: Any, expected_decision: int, n_frames: int = 12, why_max: int = 120,
+                   to_partner_max: int = 200) -> tuple[Reply | None, str | None]:
     """Check a player's reply. Returns (reply, None), or (None, short machine-readable reason)."""
     if not isinstance(raw, dict):
         return None, "shape"
-    decision, frames, say = raw.get("decision"), raw.get("frames"), raw.get("say")
-    if isinstance(decision, bool) or not isinstance(decision, int) or not isinstance(frames, list) or not isinstance(say, str):
+    decision, frames, why = raw.get("decision"), raw.get("frames"), raw.get("why")
+    to_partner = raw.get("to_partner", "")
+    if (isinstance(decision, bool) or not isinstance(decision, int) or not isinstance(frames, list)
+            or not isinstance(why, str) or not isinstance(to_partner, str)):
         return None, "shape"
     if decision != expected_decision:
         return None, "decision:mismatch"
@@ -138,17 +166,14 @@ def validate_reply(raw: Any, expected_decision: int, n_frames: int = 12, say_max
         if {"left", "right"} <= held or {"up", "down"} <= held:
             return None, "frames:opposite"
         parsed.append(held)
-    # say is checked exactly as sent. White space is whatever str.isspace() accepts (RULES.md section 5).
-    if all(c.isspace() for c in say):  # empty, or only white space
-        return None, "say:empty"
-    if len(say) > say_max:
-        return None, "say:too_long"
-    try:
-        say.encode("utf-8")
-    except UnicodeEncodeError:  # a lone surrogate written as a JSON escape
-        return None, "say:utf8"
-    if has_line_break(say):
-        return None, "say:line_break"
-    if not is_one_sentence(say):
-        return None, "say:multi_sentence"
-    return Reply(decision, tuple(parsed), say), None
+    bad = _check_text(why, "why", why_max, one_sentence=True)
+    if bad:
+        return None, bad
+    if all(c.isspace() for c in to_partner):  # blank counts as silent
+        to_partner = ""
+    else:
+        bad = _check_nonblank(to_partner, "to_partner", to_partner_max, one_sentence=False)
+        if bad:
+            return None, bad
+        to_partner = to_partner.strip()
+    return Reply(decision, tuple(parsed), why, to_partner), None

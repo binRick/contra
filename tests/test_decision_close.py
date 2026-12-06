@@ -15,7 +15,7 @@ from referee.player import PlayerProcess
 
 pytestmark = pytest.mark.skip(reason="ported in Task 6")
 
-IDLE = 'json.dumps({"decision": n, "frames": [[]] * 12, "say": "Standing still."})'
+IDLE = 'json.dumps({"decision": n, "frames": [[]] * 12, "why": "Standing still."})'
 
 
 def player(before: float = 0.0, after: float | None = None, reply: str = IDLE) -> list[str]:

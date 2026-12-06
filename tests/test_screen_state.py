@@ -8,7 +8,7 @@ PNG = b"\x89PNG fake"
 
 
 def ok(say, seconds, frames=None):
-    frames = frames or [frozenset({"down", "BL"})] * 12
+    frames = frames or [frozenset({"down", "jump"})] * 12
     return Answer("ok", Reply(1, tuple(frames), say), "{}", None, seconds)
 
 
@@ -77,7 +77,7 @@ def test_asked_sets_pending_and_answered_clears_it():
     m.answered(1, {"P1": ok("A.", 1.0), "P2": broken()})
     L, R = panels(m)
     assert L["pending_since_ms"] is None and L["plan_status"] == "ok" and R["plan_status"] == "broken"
-    assert L["plan"] == [["down", "BL"]] * 12 and R["plan"] == [[]] * 12
+    assert L["plan"] == [["down", "jump"]] * 12 and R["plan"] == [[]] * 12
     assert R["stats"]["broken"] == 1
 
 
@@ -94,12 +94,12 @@ def test_frames_holding_and_times():
     m.skipped(100, PNG)
     m.asked(1, 2000)
     m.asked(2, 5500)
-    m.frame(220, PNG, 3, {"P1": {"BL", "down"}, "P2": set()})
+    m.frame(220, PNG, 3, {"P1": {"jump", "down"}, "P2": set()})
     s = m.state()
     assert s["frame"]["n"] == 220 and s["frame"]["src"].startswith("data:image/png;base64,")
     assert s["tape"] == {"decision": 2, "decisions_total": None, "frame_index": 3}
     assert s["header"]["fight_time_s"] == 2.0 and s["header"]["real_time_s"] == 3.5
-    assert s["panels"]["left"]["holding"] == ["down", "BL"] and s["panels"]["right"]["holding"] == []
+    assert s["panels"]["left"]["holding"] == ["down", "jump"] and s["panels"]["right"]["holding"] == []
     m.skipped(221, PNG)
     assert m.state()["tape"]["frame_index"] is None and m.state()["panels"]["left"]["holding"] == []
 

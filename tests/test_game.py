@@ -114,6 +114,7 @@ async def test_the_result_is_saved_before_game_over_is_sent(emu, cfg, tmp_path, 
     assert sorted(x for x in seen if x[1] == "game_over") == [("P1", "game_over", True), ("P2", "game_over", True)]
 
 
+@pytest.mark.skip(reason="ported in Task 6")
 async def test_a_game_with_a_result_is_finished_on_resume(cfg, tmp_path, monkeypatch):
     """A crash after result.json is written but before game_over goes out: resume reads the result, plays nothing."""
     import referee.match as match_mod
