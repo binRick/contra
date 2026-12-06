@@ -341,6 +341,11 @@ class _Run:
                 for p in self.players.values():
                     p.sync()
                 answers = {s: t.result() for s, t in tasks.items() if t.done()}
+                if len(answers) == len(SIDES):
+                    closing = max(self._closes_at(s, a, self._down_times(answers)) for s, a in answers.items())
+                    await asyncio.gather(*(p.caught_up(closing) for p in self.players.values()))
+                    for p in self.players.values():
+                        p.sync()
                 downs = self._down_times(answers)
                 if downs:
                     cutoff = min(downs.values())

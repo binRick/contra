@@ -193,3 +193,74 @@ def test_process_down_precedes_a_later_error_signal(cfg, tmp_path):
     g = run_mod._Run(None, spec, cfg, tmp_path, None)
     g.players = {'P1': SimpleNamespace(down_at=10), 'P2': SimpleNamespace(down_at=None)}
     assert g._down_times({'P1': Answer('down', None, None, 'usage_limit', 1, received=11)}) == {'P1': 10}
+
+
+@pytest.mark.parametrize('side', ['P1', 'P2'])
+@pytest.mark.parametrize('scenario', ['handoff', 'late'])
+async def test_eof_reader_handoff_and_post_deadline_close(cfg, tmp_path, side, scenario):
+    """Exercise the real pipe reader, including EOF stamped before publication and an alive parent after EOF."""
+    import dataclasses
+    import os
+    import threading
+    from types import SimpleNamespace
+    other = 'P2' if side == 'P1' else 'P1'
+    fast = dataclasses.replace(cfg, answer_timeout_s=0.12 if scenario == 'late' else 2)
+    spec = RunSpec('t', 1, Seat('a', 'dummy:idle', 'bill'), Seat('b', 'dummy:idle', 'lance'), Path('x'), 'T')
+    g = run_mod._Run(None, spec, fast, tmp_path, None)
+    writers, threads = {}, []
+    stamped, release = threading.Event(), threading.Event()
+    wire = (json.dumps({'decision': 1, 'frames': [[]] * 12, 'why': 'Wait.', 'to_partner': 'Hold here.'})+'\n').encode()
+    for s in (side, other):
+        p = PlayerProcess(s, s, [], tmp_path, tmp_path / (s+'.log'))
+        p._proc = SimpleNamespace(returncode=None)
+        p._loop = asyncio.get_running_loop()
+        g.players[s] = p
+        fd, writers[s] = os.pipe()
+        if s == side and scenario == 'handoff':
+            original_post = p._post
+            def paused_post(item, original=original_post):
+                if item[0] == 'eof':
+                    stamped.set()
+                    assert release.wait(3)
+                original(item)
+            p._post = paused_post
+        thread = threading.Thread(target=p._read_stdout, args=(fd,), daemon=True)
+        thread.start(); threads.append(thread)
+        async def write(payload, seat=s):
+            if scenario == 'handoff':
+                if seat == side:
+                    os.write(writers[seat], wire)
+                    os.close(writers.pop(seat))
+                else:
+                    while not stamped.is_set():
+                        await asyncio.sleep(0.001)
+                    os.write(writers[seat], wire)
+            elif seat == other:
+                os.write(writers[seat], wire)
+        p._write = write
+    task = asyncio.create_task(g._ask_both(messages()))
+    try:
+        if scenario == 'handoff':
+            while not stamped.is_set():
+                await asyncio.sleep(0.001)
+            await asyncio.sleep(0.03)
+            assert not task.done(), 'must settle timestamped EOF before accepting both answers'
+            release.set()
+        else:
+            await asyncio.sleep(0.025)
+            time.sleep(0.16)  # both deadlines pass while the referee is busy
+            os.close(writers.pop(side))
+            time.sleep(0.04)  # EOF is observed after the deadline, before the referee resumes
+        answers, down = await asyncio.wait_for(task, 3)
+        if scenario == 'handoff':
+            assert set(down) == {side}
+        else:
+            assert down == {} and answers[side].status == 'late' and answers[other].status == 'ok'
+    finally:
+        release.set()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        for writer in writers.values():
+            os.close(writer)
+        for thread in threads:
+            thread.join(0.5)

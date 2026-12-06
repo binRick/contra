@@ -29,3 +29,11 @@ The clean default suite on 0026d06 passed 420 tests (5 deselected). The full min
 Claude's final sign-off call returned: “You've hit your weekly limit · resets Dec 8 at 4am (America/New_York)”. Dual sign-off is pending; do not proceed to player builds. No replacement model was used.
 
 Second-pass targeted verification: 49 decision-close, statistics and rulebook-contract checks passed. Both refreshed player workspaces again printed REVISION MATCH.
+
+## Re-review of 2476f57
+
+Codex reproduced two narrower pipe-reader races in both seats: EOF stamped before its inbox handoff could be missed, and an alive process closing stdout after its deadline could incorrectly void a completed decision. The third fix keeps EOF marked as an in-progress handoff until publication, settles both readers through the actual closing time, retains the deadline through answer settlement, and classifies post-deadline closure as late. Real-pipe regressions deliberately pause EOF publication and block the event loop across the deadline. The prior run-loop integration suite passed all 34 checks.
+
+Mini's targeted second-pass recheck completed with 165 passed and one account-dependent check skipped. It includes player timing, decision close, stats, series, ROM facts, screen server and the corrected run-as mock.
+
+Third-pass verification: all 95 player-process and decision-close tests passed, including all four real-pipe EOF scenarios. Both refreshed player workspace revision checks again passed.

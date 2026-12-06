@@ -430,6 +430,12 @@ class PlayerProcess:
 
     async def ask(self, message: dict, timeout_s: float) -> Answer:
         """Send a decide message and wait up to timeout_s, from dispatch to the complete reply line, for the reply."""
+        try:
+            return await self._ask(message, timeout_s)
+        finally:
+            self._current = self._pending = self._deadline = None
+
+    async def _ask(self, message: dict, timeout_s: float) -> Answer:
         payload = (json.dumps(message) + "\n").encode()  # prepare before starting this seat's clock
         t0 = time.monotonic()
         if not self.alive:
@@ -461,9 +467,9 @@ class PlayerProcess:
             if self._proc.returncode is None and not self._eof:
                 self._down("stdin_closed")
             got = _EXITED
-        finally:
-            self._current = self._pending = self._deadline = None
         if got is _EXITED:
+            if delivered and self.down_at is not None and self.down_at > deadline:
+                return self._answer("late", None, None, None, timeout_s, dispatched, None)
             seconds = time.monotonic() - dispatched
             a = self._answer("down", None, None, await self.down_reason(), seconds, dispatched, None)
             a.delivered = delivered
@@ -637,9 +643,13 @@ class PlayerProcess:
             pass
         finally:
             with self._inbox_lock:
-                self._reading_since = None
-            os.close(fd)
-            self._post(("eof", time.monotonic()))
+                eof_at = self._reading_since = time.monotonic()
+            try:
+                os.close(fd)
+                self._post(("eof", eof_at))
+            finally:
+                with self._inbox_lock:
+                    self._reading_since = None
 
     def _read_stderr(self, fd: int) -> None:
         try:
