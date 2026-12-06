@@ -1,4 +1,4 @@
-"""What the referee knows about the fight, as plain types, and read_facts, which reads them from work RAM."""
+"""What the referee knows about the run, as plain types, and read_facts, which reads them from NES work RAM."""
 import tomllib
 from dataclasses import asdict, dataclass, field
 from enum import Enum
@@ -6,45 +6,59 @@ from pathlib import Path
 
 
 class Phase(str, Enum):
-    INTRO = "intro"
-    FIGHTING = "fighting"
-    FINISH_HIM = "finish_him"
-    ROUND_OVER = "round_over"
+    TITLE = "title"
+    STAGE_INTRO = "stage_intro"
+    PLAYING = "playing"
+    STAGE_CLEAR = "stage_clear"
     GAME_OVER = "game_over"
+    ENDING = "ending"
 
 
 @dataclass(frozen=True)
-class Fighter:
-    health: int
-    x: int
+class Commando:
+    """One player."""
+
+    lives: int  # lives left after the current one, as the game counts (0 + alive = last life)
+    score: int  # points, as the screen shows them
+    x: int | None  # screen pixels, None while not on screen
     y: int | None
-    rounds_won: int
-    character: str
+    state: str  # "alive" | "dying" | "respawning" | "out"
+    invincible: bool
+    weapon: str  # "normal" | "M" | "F" | "S" | "L"
+    rapid: bool  # R power-up held
 
 
 @dataclass(frozen=True)
 class Facts:
-    timer: int
+    stage: int  # 1..8
     phase: Phase
-    p1: Fighter
-    p2: Fighter
+    scroll: int  # stage progress in pixels
+    p1: Commando
+    p2: Commando
 
     def to_json(self) -> dict:
-        return {"timer": self.timer, "phase": self.phase.value, "p1": asdict(self.p1), "p2": asdict(self.p2)}
+        return {"stage": self.stage, "phase": self.phase.value, "scroll": self.scroll,
+                "p1": asdict(self.p1), "p2": asdict(self.p2)}  # fmt: skip
 
 
 def accepts_input(phase: Phase) -> bool:
-    return phase in (Phase.FIGHTING, Phase.FINISH_HIM)
+    return phase == Phase.PLAYING
 
 
-RAM_MAP_PATH = Path(__file__).parent / "mk2_ram.toml"
+RUN_ENDED = frozenset({Phase.GAME_OVER, Phase.ENDING})
+
+RAM_MAP_PATH = Path(__file__).parent / "contra_ram.toml"
 REQUIRED_ENTRIES = (
-    "p1_health", "p2_health", "p1_x", "p2_x", "p1_rounds", "p2_rounds",
-    "timer", "p1_char", "p2_char", "round_state", "round_result",
+    "game_routine", "level_routine", "stage", "scroll", "scroll_screen",
+    *(f"{p}_{f}" for p in ("p1", "p2")
+      for f in ("lives", "score", "x", "y", "state", "game_over", "invincible", "weapon")),
 )  # fmt: skip
 ENCODINGS = ("bin", "bcd", "digits")
-ROUNDS_TO_WIN_GAME = 2
-GAME_ENDED_STATES = frozenset({"game_over", "no_contest", "attract"})  # round_state names: the game is over
+SCORE_UNIT = 100  # the score bytes count hundreds
+WEAPONS = {0: "normal", 1: "M", 2: "F", 3: "S", 4: "L"}
+RAPID_BIT = 0x10
+LAST_STAGE = 8
+CLEAR_ROUTINES = frozenset({"boss_destroyed", "walk_off", "next"})  # level_routine names: the stage is won
 
 
 @dataclass(frozen=True)
@@ -86,7 +100,6 @@ class RamEntry:
 @dataclass(frozen=True)
 class RamMap:
     entries: dict[str, RamEntry]
-    max_health: int
 
     def __getitem__(self, name: str) -> RamEntry:
         return self.entries[name]
@@ -97,7 +110,6 @@ class RamMap:
 
 def load_ram_map(path: Path = RAM_MAP_PATH) -> RamMap:
     d = tomllib.loads(Path(path).read_text())
-    max_health = d.pop("max_health")
     entries = {}
     for name, e in d.items():
         if e.get("width") not in (1, 2):
@@ -115,49 +127,65 @@ def load_ram_map(path: Path = RAM_MAP_PATH) -> RamMap:
     missing = [n for n in REQUIRED_ENTRIES if n not in entries]
     if missing:
         raise ValueError(f"RAM map {path} lacks {', '.join(missing)}")
-    return RamMap(entries, max_health)
+    return RamMap(entries)
 
 
 DEFAULT_RAM_MAP = load_ram_map()
-MAX_HEALTH: int = DEFAULT_RAM_MAP.max_health
 
 
-def _phase(state: str, result: str, rounds: tuple[int, int]) -> Phase:
-    """MK2 has no single phase byte. The rule, over round_state, round_result and the rounds won:
-    - state "intro" ("ROUND n", "FIGHT!", no input yet): INTRO
-    - state "live": FINISH_HIM if round_result is "finish_him" (only in the round that decides the game),
-      else FIGHTING
-    - state "game_over" (the game has ended and reset the rounds won): GAME_OVER
-    - state "no_contest" (time ran out with both fighters at full health; the game ends with no winner) or
-      "attract" (the title and demo screens that follow it): GAME_OVER
-    - anything else (a decided round, the fade between rounds, unknown values): GAME_OVER once a player has
-      won 2 rounds, else ROUND_OVER"""
-    if state == "intro":
-        return Phase.INTRO
-    if state == "live":
-        return Phase.FINISH_HIM if result == "finish_him" else Phase.FIGHTING
-    if state in GAME_ENDED_STATES or max(rounds) >= ROUNDS_TO_WIN_GAME:
+def _phase(game: str, level: str, stage: int, both_out: bool) -> Phase:
+    """Contra has no single phase byte. The rule, over game_routine, level_routine and the game-over flags:
+    - game_routine other than "game" (title, menus, the fade after START): TITLE
+    - both players out (both game-over flags set; level_routine "game_over", then the continue screen): GAME_OVER
+    - level_routine "play": PLAYING
+    - level_routine "boss_destroyed", "walk_off" or "next": STAGE_CLEAR, or ENDING on the last stage
+    - anything else (loading, the REST/STAGE card, the drop-in, unknown values): STAGE_INTRO"""
+    if game != "game":
+        return Phase.TITLE
+    if both_out:
         return Phase.GAME_OVER
-    return Phase.ROUND_OVER
+    if level == "play":
+        return Phase.PLAYING
+    if level in CLEAR_ROUTINES:
+        return Phase.ENDING if stage == LAST_STAGE else Phase.STAGE_CLEAR
+    return Phase.STAGE_INTRO
 
 
-def _fighter(ram: bytes, m: RamMap, p: str, rounds: int) -> Fighter:
-    y = m.get(f"{p}_y")
-    return Fighter(
-        health=m[f"{p}_health"].value(ram),
-        x=m[f"{p}_x"].value(ram),
-        y=y.value(ram) if y else None,
-        rounds_won=rounds,
-        character=m[f"{p}_char"].name(ram),
+def _commando(ram: bytes, m: RamMap, p: str) -> Commando:
+    raw_state = m[f"{p}_state"].name(ram)
+    invincible = m[f"{p}_invincible"].value(ram) > 0
+    if m[f"{p}_game_over"].value(ram):
+        state = "out"
+    elif raw_state == "dead":
+        state = "dying"
+    elif raw_state == "dropping" or invincible:
+        state = "respawning"  # a new life drops in and blinks for 128 frames
+    else:
+        state = "alive"
+    x, y = m[f"{p}_x"].value(ram), m[f"{p}_y"].value(ram)
+    on_screen = state != "out" and (x, y) != (0, 0)
+    weapon = m[f"{p}_weapon"].value(ram)
+    return Commando(
+        lives=m[f"{p}_lives"].value(ram),
+        score=m[f"{p}_score"].value(ram) * SCORE_UNIT,
+        x=x if on_screen else None,
+        y=y if on_screen else None,
+        state=state,
+        invincible=invincible,
+        weapon=WEAPONS.get(weapon & 0x0F, f"unknown:{weapon & 0x0F}"),
+        rapid=bool(weapon & RAPID_BIT),
     )
 
 
 def read_facts(ram: bytes, ram_map: RamMap | None = None) -> Facts:
     m = ram_map or DEFAULT_RAM_MAP
-    rounds = (m["p1_rounds"].value(ram), m["p2_rounds"].value(ram))
+    stage = m["stage"].value(ram) + 1
+    p1, p2 = _commando(ram, m, "p1"), _commando(ram, m, "p2")
     return Facts(
-        timer=m["timer"].value(ram),
-        phase=_phase(m["round_state"].name(ram), m["round_result"].name(ram), rounds),
-        p1=_fighter(ram, m, "p1", rounds[0]),
-        p2=_fighter(ram, m, "p2", rounds[1]),
+        stage=stage,
+        phase=_phase(m["game_routine"].name(ram), m["level_routine"].name(ram), stage,
+                     p1.state == "out" and p2.state == "out"),  # fmt: skip
+        scroll=m["scroll_screen"].value(ram) * 256 + m["scroll"].value(ram),
+        p1=p1,
+        p2=p2,
     )

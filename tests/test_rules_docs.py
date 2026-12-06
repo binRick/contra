@@ -4,7 +4,8 @@ from pathlib import Path
 from referee import protocol
 from referee.buttons import GAME_BUTTONS
 from referee.config import load_config
-from referee.facts import Facts, Fighter, Phase
+from referee import facts as facts_mod  # MK Fighter until Task 11 ports these tests
+from referee.facts import Facts, Phase
 from referee.workspaces import render_brief
 
 pytestmark = pytest.mark.skip(reason="ported in Task 11")
@@ -30,7 +31,7 @@ def _keys(obj) -> set[str]:
 
 def test_rules_document_every_protocol_key():
     cfg = load_config()
-    fighter = Fighter(health=161, x=197, y=86, rounds_won=0, character="scorpion")
+    fighter = facts_mod.Fighter(health=161, x=197, y=86, rounds_won=0, character="scorpion")
     facts = Facts(timer=90, phase=Phase.FIGHTING, p1=fighter, p2=fighter)
     messages = [
         protocol.hello("claude", "P1", "scorpion", cfg),

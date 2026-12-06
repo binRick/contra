@@ -12,7 +12,9 @@ from referee import protocol
 from referee.buttons import GAME_BUTTONS
 from referee.config import Config
 from referee.emulator import Emulator
-from referee.facts import ROUNDS_TO_WIN_GAME, Facts, Phase, accepts_input, read_facts
+from referee.facts import Facts, Phase, accepts_input, read_facts
+
+ROUNDS_TO_WIN_GAME = 2  # MK rounds, until Task 6 ports the game loop to Contra
 from referee.player import (Answer, PlayerDown, PlayerProcess, clear_stale, player_command, player_run_as,
                             run_as_cleanup)
 from referee.screen_state import tape_real_time_ms
@@ -263,7 +265,7 @@ class _Game:
     def _see_phase(self, phase: Phase) -> None:
         """Count round starts: a round starts when the game takes input after an intro. A FINISH HIM, which follows
         the fight with no intro, stays in the same round. A game with no intro before its first input is in round 1."""
-        if phase == Phase.INTRO:
+        if phase == Phase.STAGE_INTRO:  # was MK Phase.INTRO; Task 6 ports this loop
             self._intro_seen = True
         elif accepts_input(phase) and (self._intro_seen or self.round_no == 0):
             self.round_no += 1

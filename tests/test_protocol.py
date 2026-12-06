@@ -4,14 +4,15 @@ from pathlib import Path
 import pytest
 
 from referee import protocol
-from referee.facts import Facts, Fighter, Phase, accepts_input
+from referee import facts as facts_mod  # MK names (Fighter, FINISH_HIM) until Task 6 ports these tests
+from referee.facts import Facts, Phase, accepts_input
 
 pytestmark = pytest.mark.skip(reason="ported in Task 6")
 
 
 @pytest.fixture
 def sample_facts():
-    return Facts(97, Phase.FINISH_HIM, Fighter(120, 100, 0, 1, "scorpion"), Fighter(34, 180, None, 0, "subzero"))
+    return Facts(97, Phase.FINISH_HIM, facts_mod.Fighter(120, 100, 0, 1, "scorpion"), facts_mod.Fighter(34, 180, None, 0, "subzero"))
 
 
 def test_decide_message_shape(sample_facts):

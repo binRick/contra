@@ -105,6 +105,10 @@ class Emulator:
     def ram(self) -> bytes:
         return self._core.ram()
 
+    def poke_ram(self, offset: int, value: int) -> None:
+        """Write one byte of work RAM. For building test fixture states only (tests/rom_states.py)."""
+        self._core.poke_ram(offset, value)
+
     def save_state(self) -> bytes:
         """A self-contained blob: frame count, the frame on screen and the core state."""
         header = _STATE_HEADER.pack(STATE_MAGIC, self.frame_count, self.width, self.height)

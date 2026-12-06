@@ -1,0 +1,122 @@
+# Work-RAM map for Contra (USA), NES, headerless SHA-1 979494e7869ac7ab4815fdbd1dc99f893f713fbf, core fceumm.
+# Offsets index the 2 KB NES work RAM from retro_get_memory_data ($0000-$07FF).
+# Values are little-endian. encoding: "bin" (plain number), "bcd", or "digits" (one decimal digit per
+# width-sized cell, most significant first). signed = true reads two's complement.
+# Public Contra notes (the community disassembly's variable names) were the leads; every entry below was
+# confirmed in the emulator from states/start-coop.state with the ramsearch / shot dev tools and screenshots.
+# Evidence and the story of each find: docs/journal/2026-12-06-ram-map.md.
+# "frame N" below counts frames after the start state.
+
+# Top-level game routine. 1: title and menus; 3, 4: the fade after START; 5: a game is running
+# (stage intro card, play, stage clear, game over and the continue screen all run under 5).
+# Boot: 1 at power-on +11, 3 at +335 (START), 4 at +594, 5 from +595.
+[game_routine]
+offset = 0x18
+width = 1
+map = { 1 = "title", 3 = "starting", 4 = "starting", 5 = "game" }
+
+# Level routine, inside game_routine 5. 0-2: loading and the "REST n / STAGE n" card; 3: the commandos drop in;
+# 4: play; 8: the boss is destroyed (stage 1: frame 125 of firing up-right at the wall's core); 9: the
+# commandos walk off to the right; 5: one frame on the way to the next stage, or to the game over screen;
+# 6: the GAME OVER / CONTINUE / END screen; 10: both players are out and the GAME OVER text is up.
+[level_routine]
+offset = 0x2c
+width = 1
+map = { 0 = "load", 1 = "load", 2 = "card", 3 = "drop_in", 4 = "play", 5 = "next", 6 = "continue_screen", 8 = "boss_destroyed", 9 = "walk_off", 10 = "game_over" }
+
+# Current stage, 0-based (0 = stage 1 Jungle). Became 1 when the stage 1 clear sequence ended.
+[stage]
+offset = 0x30
+width = 1
+
+# Lives left after the current one, as the game counts them. The 2-player default is 2 (the intro card says
+# "REST 3", two medals are drawn): 0 + alive = last life. Decremented when the next life drops in, not at the
+# moment of death (P2 dies at frame 218, the byte drops 2 -> 1 at frame 317).
+[p1_lives]
+offset = 0x32
+width = 1
+
+[p2_lives]
+offset = 0x33
+width = 1
+
+# Score in units of 100 points (the screen shows the value * 100: 13 here is "1P 1300" on the game over
+# screen). A rifle soldier is 1, the stage 1 boss wall is 100.
+[p1_score]
+offset = 0x7e2
+width = 2
+
+[p2_score]
+offset = 0x7e4
+width = 2
+
+# Sprite position in screen pixels (slot 0 = P1, slot 1 = P2): x grows right, y grows down and is
+# 100 standing on the first ledge. 0, 0 while the player is not on screen (out, or between death and respawn).
+[p1_x]
+offset = 0x334
+width = 1
+
+[p2_x]
+offset = 0x335
+width = 1
+
+[p1_y]
+offset = 0x31a
+width = 1
+
+[p2_y]
+offset = 0x31b
+width = 1
+
+# Player state. 0: dropping in (one frame on a respawn; the whole drop at a stage start) or out;
+# 1: alive; 2: dead (the fall-back-and-blink animation, about 100 frames).
+[p1_state]
+offset = 0x90
+width = 1
+map = { 0 = "dropping", 1 = "alive", 2 = "dead" }
+
+[p2_state]
+offset = 0x91
+width = 1
+map = { 0 = "dropping", 1 = "alive", 2 = "dead" }
+
+# Game-over flag per player: 1 once the player has died with no lives left. Cleared again when the player
+# steals a life from the partner (A while out, see the journal).
+[p1_game_over]
+offset = 0x38
+width = 1
+
+[p2_game_over]
+offset = 0x39
+width = 1
+
+# New-life invincibility timer: 128 frames, counting down by one per frame from the moment the new life drops
+# in; the commando blinks and enemies cannot hurt him (falls into pits still kill). 0 at the stage 1 start.
+[p1_invincible]
+offset = 0xae
+width = 1
+
+[p2_invincible]
+offset = 0xaf
+width = 1
+
+# Weapon. Low nibble: 0 normal, 1 M, 2 F, 3 S, 4 L (shots confirmed by writing each value and screenshotting
+# the bullets). Bit 4 (0x10): the R rapid-fire power-up (P1 picked up the stage 1 R falcon: 0 -> 16).
+[p1_weapon]
+offset = 0xaa
+width = 1
+
+[p2_weapon]
+offset = 0xab
+width = 1
+
+# Horizontal stage progress: scroll_screen screens of 256 pixels plus scroll pixels in the current screen.
+# Stage 1 starts at 0/0 and the boss wall is at screen 12, pixel 0. The screen scrolls only while the
+# leading commando walks right past mid-screen and the other one is not pinned at the left edge.
+[scroll]
+offset = 0x65
+width = 1
+
+[scroll_screen]
+offset = 0x64
+width = 1

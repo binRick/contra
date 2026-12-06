@@ -208,6 +208,14 @@ class Core:
             raise LibretroError("core exposes no system RAM")
         return C.string_at(ptr, size)
 
+    def poke_ram(self, offset: int, value: int) -> None:
+        """Write one byte of system RAM (test fixtures only: the referee never writes game memory)."""
+        ptr = self._lib.retro_get_memory_data(MEMORY_SYSTEM_RAM)
+        size = self._lib.retro_get_memory_size(MEMORY_SYSTEM_RAM)
+        if not ptr or not 0 <= offset < size:
+            raise LibretroError(f"RAM offset {offset:#x} out of range")
+        C.memmove(ptr + offset, bytes([value & 0xFF]), 1)
+
     def serialize(self) -> bytes:
         size = self._lib.retro_serialize_size()
         buf = C.create_string_buffer(size)
