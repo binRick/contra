@@ -287,3 +287,15 @@ def test_readme_names_the_real_commands_and_media():
         assert gone not in readme, gone
     for path in re.findall(r"docs/media/[\w.-]+", readme):
         assert (REPO / path).is_file(), path
+
+
+def test_setup_player_users_is_contras_and_reuses_mks_users():
+    script = (REPO / "ops" / "setup-player-users.sh").read_text()
+    for s in ["ASSETS=/Users/Shared/contra-assets", "SHOTS=/Users/Shared/contra-shots", "fceumm_libretro.dylib",
+              "Contra.zip", 'DEST="/Users/$U/workspace/contra"', "start-coop.state"]:
+        assert s in script, s
+    for s in ["mk-assets", "mk-shots", "snes9x", "repos/mk", "Mortal Kombat", "sysadminctl", "dseditgroup -o create",
+              "/etc/sudoers.d", "write_env", "> /Users/mkclaude/.mk-env"]:
+        assert s not in script, s  # the users, their logins and the sudo rule are mk's; this script never changes them
+    runbook = (REPO / "rules" / "RUNBOOK.md").read_text()
+    assert "sudo bash ~/repos/contra/ops/setup-player-users.sh" in runbook

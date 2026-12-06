@@ -69,32 +69,22 @@ what must be fixed). Journal what each review found.
 
 ## 2. Create the two workspaces (no model calls)
 
-The macOS users and their logins already exist from mk (`ops/setup-player-users.sh` in this repo is still mk's copy:
-it names mk's ROM, core and folders, so do not run it for Contra). Contra's workspaces go inside each user's home, in
-`workspace/contra/`. The ROM, the core and the start state go in a read-only shared folder, and the screenshot root
-`/Users/Shared/contra-shots` is yours and readable by them:
+Check the accounts first (above). The macOS users `mkclaude` and `mkchatgpt`, their group `mkplayers`, their
+logins and the sudo rule already exist from mk and are reused as they are. Run, in your own terminal:
 
 ```
-sudo mkdir -p /Users/Shared/contra-assets/states /Users/Shared/contra-assets/system
-sudo cp ~/Downloads/Contra.zip cores/fceumm_libretro.dylib /Users/Shared/contra-assets/
-sudo cp states/start-coop.state /Users/Shared/contra-assets/states/
-sudo chown -R root:wheel /Users/Shared/contra-assets && sudo chmod -R a+rX,go-w /Users/Shared/contra-assets
-mkdir -p /Users/Shared/contra-shots && chmod 755 /Users/Shared/contra-shots
-uv run python -m referee workspace --side claude --dest ~/contra-operator/stage/claude
-uv run python -m referee workspace --side chatgpt --dest ~/contra-operator/stage/chatgpt
+sudo bash ~/repos/contra/ops/setup-player-users.sh
 ```
 
+It stops if mk's users, `~/.mk-env` files or sudo rule are missing, and never creates or changes them. It copies the
+ROM (`~/Downloads/Contra.zip`), `cores/fceumm_libretro.dylib` and `states/start-coop.state` into the read-only
+`/Users/Shared/contra-assets`, makes the screenshot root `/Users/Shared/contra-shots` (yours, readable by them),
+builds each workspace with `referee workspace`, points its `contra.toml` at the shared assets and moves it to
+`/Users/<user>/workspace/contra` (so the entrants are `workspace/contra/players/claude` and
+`workspace/contra/players/chatgpt`). An existing workspace is left alone. It ends with checks (isolation, read-only
+assets, `referee doctor` and one dummy practice run as each user) and must print `ALL CHECKS PASSED`.
 Each workspace gets identical `rules/RULES.md`, `referee/`, `screen/`, `scripts/`, its own `players/<side>/`, a
-`contra.toml` and a rendered `BRIEF.md`. Edit each `contra.toml` in `~/contra-operator/stage/<side>/` so the ROM, core
-and start-state paths point into `/Users/Shared/contra-assets/` (it names your home folder, which the players cannot
-read), then move each into its user's home:
-
-```
-for SIDE in claude chatgpt; do U=mk$SIDE; sudo mkdir -p /Users/$U/workspace && sudo mv ~/contra-operator/stage/$SIDE /Users/$U/workspace/contra && sudo chown -R $U:mkplayers /Users/$U/workspace/contra; done
-```
-
-Check each with `sudo -u <user> -H env -i HOME=/Users/<user> bash -c '. ~/.mk-env && cd ~/workspace/contra && uv run python -m referee doctor'`.
-This manual step has not been run for Contra yet; fix the commands here when it is.
+`contra.toml` and a rendered `BRIEF.md`. The script has not been run for Contra yet; fix it here when it is.
 
 ## 3. Player builds (user says go)
 
