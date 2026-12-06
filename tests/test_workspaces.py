@@ -18,7 +18,7 @@ def test_workspace_isolation(tmp_path):
     assert (ws / "referee/__main__.py").exists() and (ws / "screen/index.html").exists()
     assert (ws / "pyproject.toml").exists() and (ws / "uv.lock").exists() and (ws / "scripts").is_dir()
     assert (ws / ".git").is_dir()
-    for gone in ["players/chatgpt", "docs", "replay", "tapes", ".superpowers", "tests"]:
+    for gone in ["players/chatgpt", "docs", "tapes", ".superpowers", "tests"]:
         assert not (ws / gone).exists(), gone
     assert "chatgpt" not in (ws / "BRIEF.md").read_text().lower().replace("chatgpt's", "")
 
@@ -103,3 +103,10 @@ def test_workspace_cli_guards(tmp_path, capsys):
     assert "not the chatgpt workspace" in capsys.readouterr().err
     assert main(["workspace", "--side", "claude", "--dest", str(dest), "--tapes", str(tape)]) == 1  # tape already there
     assert "cannot add tapes" in capsys.readouterr().err
+
+
+def test_workspace_practice_imports(tmp_path):
+    ws = make_workspace(REPO, "claude", tmp_path / "ws")
+    r = subprocess.run(["uv", "run", "python", "-m", "referee", "practice", "--help"],
+                       cwd=ws, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

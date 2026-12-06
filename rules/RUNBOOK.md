@@ -86,7 +86,7 @@ builds each workspace with `referee workspace`, points its `contra.toml` at the 
 `/Users/<user>/workspace/contra` (so the entrants are `workspace/contra/players/claude` and
 `workspace/contra/players/chatgpt`). An existing workspace is left alone. It ends with checks (isolation, read-only
 assets, `referee doctor` and one dummy practice run as each user) and must print `ALL CHECKS PASSED`.
-Each workspace gets identical `rules/RULES.md`, `referee/`, `screen/`, `scripts/`, its own `players/<side>/`, a
+Each workspace gets identical `rules/RULES.md`, `referee/`, `replay/`, `screen/`, `scripts/`, its own `players/<side>/`, a
 `contra.toml` and a rendered `BRIEF.md`. The script has not been run for Contra yet; fix it here when it is.
 
 ## 3. Player builds (user says go)

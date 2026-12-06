@@ -30,8 +30,8 @@ Design: `docs/superpowers/specs/2026-12-05-contra-coop-design.md` · Plan: `docs
 - **Disk space:** about 4 GB free; a long practice tape is about 0.4 GB.
 
 ## Next (see `rules/RUNBOOK.md`)
-1. `sudo bash ops/setup-player-users.sh` (not run yet).
-2. Rules review by each AI.
+1. Player users/workspaces created; setup checks passed after the replay packaging fix (2026-12-06).
+2. Rules review by each AI (in progress).
 3. Each AI builds its player.
 4. Practice runs, then training.
 5. Rule check, then the official series and renders.

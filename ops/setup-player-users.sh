@@ -47,7 +47,16 @@ chmod 755 "$SHOTS"
 echo "== 2. workspaces"
 for SIDE in claude chatgpt; do
   U="mk$SIDE"; DEST="/Users/$U/workspace/contra"
-  if [ -e "$DEST" ]; then echo "$DEST exists, leaving it"; continue; fi
+  if [ -e "$DEST" ]; then
+    # Repair workspaces made before replay became a runtime dependency of referee.
+    if [ ! -d "$DEST/replay" ]; then
+      cp -R "$REPO/replay" "$DEST/replay"
+      chown -R "$U":mkplayers "$DEST/replay"
+    fi
+    cp "$REPO/scripts/check-workspace.py" "$DEST/scripts/check-workspace.py"
+    chown "$U":mkplayers "$DEST/scripts/check-workspace.py"
+    echo "$DEST exists, keeping it"; continue
+  fi
   STAGE="$(mktemp -d /private/tmp/contra-stage.XXXXXX)/ws"; chown "$OP" "$(dirname "$STAGE")"
   sudo -u "$OP" -H bash -c "cd '$REPO' && /opt/homebrew/bin/uv run python -m referee workspace --side $SIDE --dest '$STAGE'"
   # point contra.toml at the shared assets instead of your home folder (boot writes to the workspace's own states/)
@@ -68,7 +77,7 @@ PY
 done
 
 echo "== 3. checks"
-as() { sudo -u "$1" -H env -i HOME="/Users/$1" bash -c ". ~/.mk-env && cd ~/workspace/contra && $2"; }
+as() { (cd / && sudo -u "$1" -H env -i HOME="/Users/$1" bash -c ". ~/.mk-env && cd ~/workspace/contra && $2"); }
 fail=0
 for U in mkclaude mkchatgpt; do
   OTHER=$([ $U = mkclaude ] && echo mkchatgpt || echo mkclaude)
@@ -77,7 +86,7 @@ for U in mkclaude mkchatgpt; do
   as $U "/opt/homebrew/bin/uv run python -m referee doctor" || { echo "FAIL doctor as $U"; fail=1; }
   if as $U "touch $ASSETS/system/x" 2>/dev/null; then echo "FAIL $U can write the shared assets"; fail=1; else echo "ok   $U cannot write the shared assets"; fi
   as $U "ls $SHOTS >/dev/null" && echo "ok   $U can read $SHOTS" || { echo "FAIL $U cannot read $SHOTS"; fail=1; }
-  as $U '/opt/homebrew/bin/uv run python -m referee practice --p1 dummy:random:1 --p2 dummy:idle --runs 1 --out "$TMPDIR/setup-check" >/dev/null && rm -rf "$TMPDIR/setup-check"' \
+  as $U '/opt/homebrew/bin/uv run python scripts/check-workspace.py' \
     && echo "ok   $U can play a practice run" || { echo "FAIL practice run as $U"; fail=1; }
 done
 [ $fail = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }

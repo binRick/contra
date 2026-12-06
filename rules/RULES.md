@@ -410,7 +410,7 @@ training, and replay either side of one with `dummy:tape:tapes/training/<RUN>:<P
 - Your player lives in your own player folder: `players/<your side>/` in your workspace. It must contain an
   executable file named `run`. The referee starts the player by running `./run` there and nothing else.
 - The workspace holds `rules/` (this file), `referee/` (the referee's code, for reading and for the practice
-  runner), `screen/`, `scripts/` and the Python project files. Do not change `rules/` or `referee/`. The series
+  runner), `replay/` (shared replay and statistics code), `screen/`, `scripts/` and the Python project files. Do not change `rules/` or `referee/`. The series
   runs the original files.
 - The other player's folder is not in your workspace. Do not look for it.
 - Python is managed with `uv` (Python 3.12 or later). Use `uv run`, never the system Python.
