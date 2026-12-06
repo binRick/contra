@@ -6,9 +6,9 @@ on this host via Ollama. They are separate from the planned Claude/ChatGPT offic
 
 Both entrants use the same operator-written prompt and adapter, separate macOS users, no tools during decisions,
 and the same facts and partner-message interface. These are text-only models: neither sees screenshots or enemies.
-Their output selects 12 integer button masks, decoded exactly to 12 frame button sets. No policy fallback repairs
+Their output selects one named button set with explicit duration 12, held for the entire 12-frame block. No policy fallback repairs
 moves or invents chat. The original model response is logged to stderr; the tape retains the decoded action plan.
-The mapping is up=1, down=2, left=4, right=8, jump=16, fire=32. All actions and words are model-selected.
+The adapter expands that explicit duration exactly; it does not pad short plans. Models can release jump in a later block. All actions and words are model-selected.
 
 The fixed prompt mentions rightward Stage 1 progress, jump edge presses, and the jump-to-steal-life mechanic. This is
 an instructed control test, not a claim that either model discovered the mechanic. There is no training or adaptation
@@ -41,3 +41,8 @@ uv run python scripts/local-pilot.py --out /absolute/new/output --start-state /a
 The pilot manifest records revision, adapter hash, scenario, start-state hash, limits and model names. Keep model
 weight IDs and setup provenance in the journal. Render and encode on mini. Videos must label the models, facts-only
 input, controlled setup and capped duration. Review drafts before publishing.
+
+Early protocol smoke trials used bit masks and then variable-duration segments. Qwen produced multi-sentence
+reasons rejected by the referee, and Granite produced a 4-frame plan where 12 were required. Those trials are retained
+as protocol failures. The final pilot schema constrains one segment to duration 12 and a one-sentence reason, with
+the same constraints for both models. This improves transport reliability without selecting their buttons.

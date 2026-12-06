@@ -10,9 +10,9 @@ Your goal is team progress and survival. Both players share a camera. Right move
 Controls: up/down/left/right/jump/fire. A jump begins on a press, so release before another jump.
 Fire repeatedly; if out, jump can steal a partner spare life. Communicate useful plans to your teammate.
 You receive facts and partner messages, not vision. Do not claim you can see enemies or terrain.
-For concise output, encode each frame as an integer mask: up=1, down=2, left=4, right=8, jump=16, fire=32.
-Add values for held buttons: right+fire=40, right+jump+fire=56, fire alone=32, no buttons=0.
-Return exactly one compact JSON object: decision (current integer), masks (exactly 12 integers, one per frame),
+Choose named buttons and durations, not numeric button codes. For example a segment with buttons ["right","fire"]
+and duration 12 holds exactly those buttons for all 12 frames. A segment with no buttons releases them.
+Return exactly one compact JSON object: decision (current integer), segments (exactly one button set with duration 12, held for the entire block),
 why (one short sentence ending in a period, <=120 characters), to_partner (optional message <=200 characters).
 No prose outside JSON. You choose every button on every frame. /no_think'''
 BUTTONS = ['up', 'down', 'left', 'right', 'jump', 'fire']
@@ -20,20 +20,27 @@ BUTTONS = ['up', 'down', 'left', 'right', 'jump', 'fire']
 def schema(decision):
     return {'type': 'object', 'properties': {
         'decision': {'type': 'integer', 'enum': [decision]},
-        'masks': {'type': 'array', 'minItems': 12, 'maxItems': 12,
-                  'items': {'type': 'integer', 'minimum': 0, 'maximum': 63}},
-        'why': {'type': 'string', 'maxLength': 120},
+        'segments': {'type': 'array', 'minItems': 1, 'maxItems': 1,
+                     'items': {'type': 'object', 'properties': {
+                         'buttons': {'type': 'array', 'minItems': 0, 'maxItems': 3,
+                                     'items': {'type': 'string', 'enum': BUTTONS}},
+                         'duration': {'type': 'integer', 'enum': [12]}},
+                         'required': ['buttons', 'duration'], 'additionalProperties': False}},
+        'why': {'type': 'string', 'maxLength': 120, 'pattern': r'^[^.!?\n]{1,119}\.$'},
         'to_partner': {'type': 'string', 'maxLength': 200}},
-        'required': ['decision', 'masks', 'why'], 'additionalProperties': False}
+        'required': ['decision', 'segments', 'why'], 'additionalProperties': False}
 
 
 def wire_answer(raw):
     try:
         answer = json.loads(raw)
-        masks = answer.get('masks')
-        if isinstance(masks, list) and len(masks) == 12 and all(type(m) is int and 0 <= m <= 63 for m in masks):
-            answer['frames'] = [[b for i, b in enumerate(BUTTONS) if mask & (1 << i)] for mask in masks]
-            del answer['masks']  # exact bit-set decoding only; no padding, policy or button correction
+        segments = answer.get('segments')
+        if (isinstance(segments, list) and all(isinstance(s, dict) and type(s.get('duration')) is int
+                and 1 <= s['duration'] <= 12 and isinstance(s.get('buttons'), list)
+                and all(b in BUTTONS for b in s['buttons']) for s in segments)
+                and sum(s['duration'] for s in segments) == 12):
+            answer['frames'] = [list(s['buttons']) for s in segments for _ in range(s['duration'])]
+            del answer['segments']  # exact run-length decoding only; no padding, policy or corrections
         return json.dumps(answer)
     except (ValueError, AttributeError):
         return raw
