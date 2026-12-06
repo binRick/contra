@@ -177,8 +177,8 @@ function planLabel(state, n) {
 
 function chatHtml(state, panels, now_ms, shown) {
   const color = { P1: panels.left.color, P2: panels.right.color };
-  // Capture mode passes now_ms 0 (no clock): show the newest messages.
-  const msgs = chatQueue(state.chat || [], now_ms || Infinity, 2500, shown);
+  // now_ms is on the same clock as the messages' wall_ms: the wall clock live, the video clock in capture mode.
+  const msgs = chatQueue(state.chat || [], now_ms, 2500, shown);
   if (!msgs.length) return '<div class="empty">No messages yet.</div>';
   return msgs.map(m => `<div class="bub ${m.side === "P2" ? "r" : "l"}" style="--c:${esc(color[m.side])}"><b class="cond">${esc(m.ai)}</b><span>${esc(m.text)}</span></div>`).join("");
 }

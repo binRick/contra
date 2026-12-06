@@ -152,3 +152,39 @@ body { display: flex; align-items: center; justify-content: center; }
 .vertical .vstats > div > div:not(.who-chip) { flex: 1; text-align: center; }
 .vertical .vstats .v { font-size: 3cqw; }
 .vertical .vstats .k { font-size: 1.1cqw; }
+
+/* ---------- cards (rendered videos only): title, stage clear, end, caption ---------- */
+.mk-screen > .card { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 1.6cqw; text-align: center;
+  background: radial-gradient(ellipse at 50% 40%, #121821, #07090c 70%); }
+.mk-screen > .card .ctitle { font-size: 5cqw; line-height: 1; color: #fff; letter-spacing: .04em; }
+.mk-screen > .card .lbl { font-size: 1cqw; }
+.mk-screen > .card .cpair { display: flex; align-items: center; justify-content: center; gap: 3cqw; margin-top: 1cqw; }
+.mk-screen > .card .ccol { width: 30cqw; padding: 1.6cqw 2cqw; border-radius: .8cqw; border-top: .4cqw solid var(--c);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 14%, #0d1117), #0b0f14); }
+.mk-screen > .card .who .name { font-size: 3.6cqw; }
+.mk-screen > .card .who .sub { font-size: 1.1cqw; }
+.mk-screen > .card .amp { font-size: 3cqw; color: #8a94a3; }
+.mk-screen > .card .ctag { font-size: 1.8cqw; margin-top: 1cqw; }
+.mk-screen > .card .cpair.cstats { align-items: stretch; }
+.mk-screen > .card .crows { margin-top: 1.4cqw; display: flex; flex-direction: column; gap: .5cqw; }
+.mk-screen > .card .crow { display: flex; justify-content: space-between; align-items: baseline; padding: .35cqw 0;
+  border-bottom: .1cqw solid #1f2630; }
+.mk-screen > .card .crow .k { font-size: .8cqw; letter-spacing: .12em; text-transform: uppercase; color: #8a94a3; }
+.mk-screen > .card .crow .v { font-family: "SF Mono", Menlo, monospace; font-size: 1.6cqw; color: #fff; }
+.mk-screen > .card .ccap { font-size: 7cqw; background: linear-gradient(90deg, var(--a), var(--b));
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+.vertical > .card { gap: 3cqw; }
+.vertical > .card .ctitle { font-size: 10cqw; }
+.vertical > .card .lbl { font-size: 2.2cqw; }
+.vertical > .card .cpair { flex-direction: column; gap: 3cqw; }
+.vertical > .card .cpair.cstats { align-items: center; }
+.vertical > .card .ccol { width: 80cqw; padding: 3cqw 4cqw; border-radius: 1.6cqw; }
+.vertical > .card .who .name { font-size: 8cqw; }
+.vertical > .card .who .sub { font-size: 2.4cqw; }
+.vertical > .card .amp { font-size: 6cqw; }
+.vertical > .card .ctag { font-size: 3.6cqw; }
+.vertical > .card .crows { gap: .6cqw; }
+.vertical > .card .crow .k { font-size: 2cqw; }
+.vertical > .card .crow .v { font-size: 3.4cqw; }
+.vertical > .card .ccap { font-size: 12cqw; }

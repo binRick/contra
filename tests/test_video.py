@@ -32,7 +32,7 @@ def _still(video, index: int, path) -> bytes:
 
 def test_short_render(emu, cfg, recorded_game, tmp_path):  # noqa: F811
     frames = _decision_frames(recorded_game, cfg, emu)
-    out = render_video(recorded_game, tmp_path / "r.mp4", cfg, emu, start_decision=FIRST, end_decision=LAST)
+    out = render_video(recorded_game, tmp_path / "r.mp4", cfg, emu, start_decision=FIRST, end_decision=LAST, cards=False)
     p = _probe(out)
     v = next(s for s in p["streams"] if s["codec_type"] == "video")
     a = [s for s in p["streams"] if s["codec_type"] == "audio"]
@@ -54,7 +54,7 @@ def test_video_shows_lit_controller(emu, cfg, recorded_game, tmp_path):  # noqa:
     state = frames[k].state
     unlit = json.loads(json.dumps(state))
     unlit["panels"]["left"]["holding"] = []
-    out = render_video(recorded_game, tmp_path / "r.mp4", cfg, emu, start_decision=FIRST, end_decision=LAST)
+    out = render_video(recorded_game, tmp_path / "r.mp4", cfg, emu, start_decision=FIRST, end_decision=LAST, cards=False)
     still = np.asarray(Image.open(io.BytesIO(_still(out, k, tmp_path / "k.png"))).convert("RGB"), dtype=float)
 
     server = ScreenServer(port=0, static_dir=SCREEN)
@@ -76,3 +76,32 @@ def test_video_shows_lit_controller(emu, cfg, recorded_game, tmp_path):  # noqa:
     crop = lambda im: im[y:y + h, x:x + w]
     assert np.abs(crop(lit) - crop(dark)).mean() > 5  # the button really looks different when lit
     assert np.abs(crop(still) - crop(lit)).mean() < np.abs(crop(still) - crop(dark)).mean() / 2
+
+
+def _video_audio(p):
+    v = next(s for s in p["streams"] if s["codec_type"] == "video")
+    a = next(s for s in p["streams"] if s["codec_type"] == "audio")
+    return v, a
+
+
+def test_landscape_with_cards_keeps_audio_in_step(emu, cfg, recorded_game, tmp_path):  # noqa: F811
+    from replay.cards import END_S, TITLE_S
+
+    out = render_video(recorded_game, tmp_path / "c.mp4", cfg, emu, start_decision=1, end_decision=3)
+    v, a = _video_audio(_probe(out))
+    assert (v["width"], v["height"]) == (1920, 1080)
+    cards = round(TITLE_S * emu.fps) + round(END_S * emu.fps)
+    assert int(v["nb_frames"]) == 3 * 12 + cards
+    assert abs(float(a["duration"]) - float(v["duration"])) <= 1 / emu.fps
+    first = _still(out, 0, tmp_path / "title.png")
+    game = _still(out, cards, tmp_path / "game.png")
+    assert first != game
+
+
+def test_vertical_render(emu, cfg, recorded_game, tmp_path):  # noqa: F811
+    out = render_video(recorded_game, tmp_path / "v.mp4", cfg, emu, start_decision=1, end_decision=2,
+                       layout="vertical", cards=False, caption="DEATH")
+    v, a = _video_audio(_probe(out))
+    assert (v["width"], v["height"]) == (1080, 1920)
+    assert int(v["nb_frames"]) == 2 * 12 + round(1.5 * emu.fps)
+    assert abs(float(a["duration"]) - float(v["duration"])) <= 1 / emu.fps

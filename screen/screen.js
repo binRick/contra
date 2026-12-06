@@ -1,8 +1,10 @@
 // The referee's URL carries an access token (?k=), passed on to /events.
 // Modes (?mode=): live (default) follows the referee over SSE; fixture (&f=path) draws one saved state;
-// capture exposes window.mkRender(state, now_ms) for the video renderer and runs no timers.
+// capture exposes window.mkRender(state, video_ms) and window.mkCard(card) for the video renderer and runs no timers;
+// there the chat feed runs on the video clock (each message's wall_ms is already in video ms).
 // Layout (?layout=): landscape (default, 1920×1080) or vertical (1080×1920).
 import { render } from "./render.mjs";
+import { showCard, hideCard } from "./cards.mjs";
 
 const FRAME_MS = 1000 / 60;
 const MAX_QUEUED_FRAMES = 120; // past this the page is lagging; skip ahead rather than fall further behind
@@ -13,7 +15,16 @@ const mode = params.get("mode") || "live";
 root.dataset.layout = params.get("layout") === "vertical" ? "vertical" : "landscape";
 
 if (mode === "capture") {
-  window.mkRender = (state, now_ms) => render(root, state, now_ms);
+  window.mkRender = (state, video_ms) => {
+    hideCard(root);
+    return render(root, state, video_ms);
+  };
+  window.mkCard = card => {
+    if (!root.classList.contains("mk-screen") || !root.classList.contains(root.dataset.layout)) {
+      root.classList.add("mk-screen", root.dataset.layout);
+    }
+    showCard(root, card);
+  };
 } else if (mode === "fixture") {
   const state = await (await fetch(params.get("f") + "?k=" + encodeURIComponent(params.get("k") || ""))).json();
   await render(root, state, Date.now());
