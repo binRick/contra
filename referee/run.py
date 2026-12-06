@@ -475,6 +475,12 @@ class _Run:
         outcome = phase.value  # "game_over" | "ending"
         result = RunResult(self.spec.run_id, "complete", outcome, self.stage, self.d, None, None)
         self.tape.write_result(asdict(result))  # the scoring point
+        try:
+            from replay.stats import write_report
+
+            write_report(self.dir)
+        except Exception:
+            log.exception("report.json failed")  # never changes the run's result
         await asyncio.gather(*(p.notify(protocol.run_over(self.spec.run_id, outcome, self.stage))
                                for p in self.players.values()))
         self.tape.prune_states()

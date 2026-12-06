@@ -1,4 +1,5 @@
 """python -m replay verify tapes/<match>/<game>
+python -m replay stats tapes/<match>/<game>
 python -m replay render tapes/<match>/<game> --out renders/<name>.mp4 [--from D] [--to D]"""
 import argparse
 import sys
@@ -42,12 +43,18 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m replay")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("verify").add_argument("game_dir")
+    sub.add_parser("stats").add_argument("game_dir")
     r = sub.add_parser("render")
     r.add_argument("game_dir")
     r.add_argument("--out", required=True)
     r.add_argument("--from", dest="start", type=int, default=None)
     r.add_argument("--to", dest="end", type=int, default=None)
     args = ap.parse_args(argv)
+    if args.cmd == "stats":
+        from replay.stats import write_report
+
+        print(write_report(Path(args.game_dir)))
+        return 0
     return _verify(Path(args.game_dir)) if args.cmd == "verify" else _render(args)
 
 
