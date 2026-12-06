@@ -254,14 +254,19 @@ def test_runbook_runs_the_approved_players_as_their_own_users():
 
 def test_runbook_checks_the_shared_accounts_before_every_ai_step():
     flat = " ".join(RUNBOOK.split())
-    assert "pgrep -u mkclaude; pgrep -u mkchatgpt" in RUNBOOK
-    assert "print nothing" in flat and "../mk" in RUNBOOK and "has no match running" in flat
+    assert "pgrep -lu mkclaude; pgrep -lu mkchatgpt" in RUNBOOK and 'pgrep -fl "python.*-m referee"' in RUNBOOK
+    assert "stop and ask" in flat and "../mk" in RUNBOOK and "has no match running" in flat
+    from referee.player import SYSTEM_AGENTS  # the agents the runbook says to ignore are the ones the code ignores
+
+    assert "SYSTEM_AGENTS" in RUNBOOK and "referee/player.py" in RUNBOOK
+    for agent in SYSTEM_AGENTS:
+        assert agent.rsplit("/", 1)[1] in RUNBOOK, agent
     for step in ("rules review", "player builds", "practice", "series"):
         assert step in flat, step
     assert "both projects share those accounts and subscriptions" in flat
     assert "0.4 GB" in RUNBOOK and "little free space" in flat
     assert "replay from decision 0" in flat
-    assert "pgrep -u mkclaude" in RUNBOOK.split("## 1.")[0]
+    assert "pgrep -lu mkclaude" in RUNBOOK.split("## 1.")[0]
     for n in range(1, 9):  # the stage order of spec section 10, each step its own heading
         assert f"## {n}." in RUNBOOK, n
 

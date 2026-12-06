@@ -15,13 +15,21 @@ before every AI step (the rules review, the player builds, practice, the trainin
 check that nobody runs as either account and that ../mk has no match running:
 
 ```
-pgrep -u mkclaude; pgrep -u mkchatgpt
-ps aux | grep "referee" | grep -v grep
+pgrep -lu mkclaude; pgrep -lu mkchatgpt
+ps -U mkclaude -o ppid=,comm=; ps -U mkchatgpt -o ppid=,comm=
+pgrep -fl "python.*-m referee"
 ```
 
-The two `pgrep` lines must print nothing. The `ps` line must show no `referee match`, `practice` or `resume` of ../mk
-(or of this repo). If anything is listed, stop and ask the user: mk's finals may be running or paused, and Contra must
-never slow its players or eat their quota. Do not kill anything that is not yours.
+Both users always run macOS's own per-user agents (for example `distnoted` and `cfprefsd`), which launchd restarts by
+itself, so the `pgrep -lu` lines are never empty. Ignore only those: the programs in `SYSTEM_AGENTS` in
+`referee/player.py` (distnoted, cfprefsd, lsd, pkd, trustd, containermanagerd, secd, nsurlsessiond, usernoted,
+mdbulkimport, mdworker_shared), the same list the referee's stale-player check ignores. The `ps` lines show each
+process's parent and full path; an agent counts as ignorable only with parent `1` and its exact path in that list. Any
+other process of either user (a `claude`, `codex`, `python`, `./run`, a shell) means stop and ask the user. The
+last line is anchored to the referee command, so editors and `grep` do not match; it must show no `python ... -m referee`
+(`match`, `series`, `practice` or `resume`) of ../mk or of this repo. If anything else is listed, stop and ask the
+user: mk's finals may be running or paused, and Contra must never slow its players or eat their quota. Do not kill
+anything that is not yours.
 
 Two more things to know before the first run:
 
