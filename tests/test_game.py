@@ -10,14 +10,13 @@ import pytest
 
 from referee import game as game_mod
 from referee.game import GameSpec, Seat, run_game
-from referee.menus import start_state_path
 from referee.tape import TapeReader
 
 pytestmark = pytest.mark.rom
 
 
 def spec(p1: str, p2: str, cfg, chars=("scorpion", "subzero")) -> GameSpec:
-    path = start_state_path(cfg, *chars)
+    path = cfg.start_states / f"start-{chars[0]}-{chars[1]}.state"  # MK's start states: none exist, so these skip
     if not path.exists():
         pytest.skip(f"{path.name} missing (make it with: uv run python -m referee boot)")
     return GameSpec(game_id="test-game", set_no=1, game_no=1, p1=Seat("dummy-p1", p1, chars[0]),

@@ -202,7 +202,7 @@ def test_decider_flip_drawn_once_saved_first_and_reused(tmp_path, monkeypatch):
     monkeypatch.setattr(match_mod, "run_game", fake)
     out = asyncio.run(run_match(cfg, tmp_path, s, emu=object()))
     assert draws == [2] and out.next_game() is None
-    ss = start_state_path(cfg, "scorpion", "subzero")
+    ss = start_state_path(cfg)
     assert [x[:4] for x in seen] == [("decider", "chatgpt", "claude", ss), ("decider-2", "chatgpt", "claude", ss)]
     assert all(x[4] == s.decider_flip and x[4]["p1"] == "chatgpt" for x in seen)  # saved before the game ran
     assert not any(x[5] for x in seen)  # ... and before its folder existed

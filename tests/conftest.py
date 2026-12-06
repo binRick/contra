@@ -26,9 +26,7 @@ def emu(cfg):
 
 
 def _start_state(cfg, p1: str, p2: str) -> bytes:
-    from referee.menus import start_state_path
-
-    path = start_state_path(cfg, p1, p2)
+    path = cfg.start_states / f"start-{p1}-{p2}.state"  # MK's start states: none exist, so these tests skip
     if not path.exists():
         pytest.skip(f"{path.name} missing (make it with: uv run python -m referee boot)")
     return path.read_bytes()

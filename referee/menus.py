@@ -1,53 +1,34 @@
-"""Scripted menu paths from power-on to the round-1 intro of each match-up, and their start states."""
+"""Scripted menu path from power-on to 2-player Stage 1, and its start state."""
 from pathlib import Path
 
 from referee.config import Config
 from referee.devtools import parse_script, run_script
 from referee.emulator import Emulator
 
-# Character select grid (row, column), from the top left:
-#   Liu Kang   Kung Lao     Johnny Cage  Reptile
-#   Sub-Zero   Shang Tsung  Kitana       Jax
-#   Mileena    Baraka       Scorpion     Raiden
-# P1's cursor starts on Liu Kang (0,0), P2's on Reptile (0,3).
-
-# Power-on to the character select screen: logos and title (START at frame 1600),
-# START on the "START" menu at frame 2004, then the select screen fades in.
-_TO_SELECT = "1600:-|-;4:START|-;400:-|-;10:START|-;150:-|-"
-# P2 presses START to join; both cursors start moving 60 frames later.
-_P2_JOINS = "10:-|START;60:-|-"
-# Four cursor moves per side, one every 26 frames ("-" pads the side that has arrived).
-_CURSORS = {
-    ("scorpion", "subzero"): "6:down|down;20:-|-;6:down|left;20:-|-;6:right|left;20:-|-;6:right|left;20:-|-",
-    ("subzero", "scorpion"): "6:down|down;20:-|-;6:-|down;20:-|-;6:-|left;20:-|-;6:-|-;20:-|-",
-}
-# P1 picks with LP, then P2; the start state is taken 400 frames after P2's pick,
-# during the round-1 intro (health bars filling, "ROUND 1"), before "FIGHT!".
-_PICK = "30:-|-;6:LP|-;30:-|-;6:-|LP;400:-|-"
-
-BOOT_SCRIPTS: dict[tuple[str, str], str] = {
-    matchup: ";".join((_TO_SELECT, _P2_JOINS, cursors, _PICK)) for matchup, cursors in _CURSORS.items()
-}
+# Power-on to Stage 1 (frame numbers counted from power-on):
+#   ~300   title screen, "PLAY SELECT" with the cursor on "1 PLAYER"
+#   300    SELECT moves the cursor to "2 PLAYERS"
+#   334    START begins the game; the screen goes dark
+#   ~780   intro card: "1P 0 / REST 3   2P 0 / REST 3", "STAGE 1 JUNGLE" (2-player default: REST 3 each)
+#   ~900   Stage 1 jungle scrolls in, two lives medals per player at the top
+#   ~990   both commandos have dropped in and stand on the left ledge
+#   1040   start state: both commandos standing, the game takes input
+# The Konami code is never part of this script: both players play on the 2-player default lives.
+BOOT_SCRIPT = "300:-|-;4:SELECT|-;30:-|-;4:START|-;702:-|-"
 
 
-def boot_to_fight(emu: Emulator, p1: str, p2: str) -> bytes:
-    """Power on, play the menu script for this match-up and return the savestate in the round-1 intro."""
-    script = parse_script(BOOT_SCRIPTS[p1, p2])
+def boot_to_stage1(emu: Emulator) -> bytes:
+    """Power on, play the menu script and return the savestate with both commandos standing in Stage 1."""
     emu.power_on()
-    run_script(emu, script)
+    run_script(emu, parse_script(BOOT_SCRIPT))
     return emu.save_state()
 
 
-def start_state_path(cfg: Config, p1: str, p2: str) -> Path:
-    """The official start state of a match-up, read only (contra.toml [dirs] start_states)."""
-    return cfg.start_states / f"start-{p1}-{p2}.state"
+def start_state_path(cfg: Config) -> Path:
+    """The official start state, read only (contra.toml [dirs] start_states)."""
+    return cfg.start_states / "start-coop.state"
 
 
-def boot_state_path(cfg: Config, p1: str, p2: str) -> Path:
-    """Where `referee boot` writes a start state: this setup's own states folder ([dirs] states)."""
-    return cfg.states_dir / f"start-{p1}-{p2}.state"
-
-
-def available_matchups(cfg: Config) -> list[tuple[str, str]]:
-    """The (P1, P2) character pairings that have a start state. Mirror matches have none."""
-    return [m for m in BOOT_SCRIPTS if start_state_path(cfg, *m).exists()]
+def boot_state_path(cfg: Config) -> Path:
+    """Where `referee boot` writes the start state: this setup's own states folder ([dirs] states)."""
+    return cfg.states_dir / "start-coop.state"

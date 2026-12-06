@@ -34,19 +34,18 @@ def doctor() -> int:
 
 
 def boot() -> int:
-    """Write the start state of each match-up and print its SHA-1."""
+    """Write the 2-player Stage 1 start state and print its SHA-1."""
     from referee.emulator import Emulator
-    from referee.menus import BOOT_SCRIPTS, boot_state_path, boot_to_fight
+    from referee.menus import boot_state_path, boot_to_stage1
 
     cfg = load_config()
     emu = Emulator(cfg)
     try:
-        for p1, p2 in BOOT_SCRIPTS:
-            state = boot_to_fight(emu, p1, p2)
-            path = boot_state_path(cfg, p1, p2)  # this setup's own states folder, never the official start states
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(state)
-            print(f"{hashlib.sha1(state).hexdigest()}  {path}")
+        state = boot_to_stage1(emu)
+        path = boot_state_path(cfg)  # this setup's own states folder, never the official start states
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(state)
+        print(f"{hashlib.sha1(state).hexdigest()}  {path}")
     finally:
         emu.close()
     return 0

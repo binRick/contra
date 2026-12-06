@@ -12,7 +12,7 @@ from pathlib import Path
 from referee.config import Config
 from referee.emulator import Emulator
 from referee.game import GameResult, GameSpec, ScreenSink, Seat, run_game
-from referee.menus import available_matchups, start_state_path
+from referee.menus import start_state_path
 from referee.player import configured_player
 from referee.tape import TapeReader
 
@@ -242,7 +242,7 @@ class MatchState:
         return GameSpec(
             game_id=plan["game_id"], set_no=plan["set_no"], game_no=plan["game_no"],
             p1=self._seat(plan["p1"], "P1", plan["p1_char"]), p2=self._seat(plan["p2"], "P2", plan["p2_char"]),
-            start_state=start_state_path(self.cfg, plan["p1_char"], plan["p2_char"]),
+            start_state=start_state_path(self.cfg),
             header_label=self.header_label(plan), score=(wins[plan["p1"]], wins[plan["p2"]]),  # in seat order
             decider_flip=self.decider_flip if plan["set_no"] == DECIDER["set_no"] else None)
 
@@ -344,9 +344,7 @@ def finals_state(cfg: Config, claude_spec: str, chatgpt_spec: str) -> MatchState
 
 def practice_state(cfg: Config, p1_spec: str, p2_spec: str, games: int, p1_char: str, p2_char: str) -> MatchState:
     """Any players, any number of games, but only a character pairing that has a start state."""
-    pairs = available_matchups(cfg)
-    if (p1_char, p2_char) not in pairs:
-        listed = ", ".join(f"--p1-char {a} --p2-char {b}" for a, b in pairs) or "none (run: python -m referee boot)"
-        raise ValueError(f"no start state for P1 {p1_char} vs P2 {p2_char}; available: {listed}")
+    if not start_state_path(cfg).exists():
+        raise ValueError("no start state (run: python -m referee boot)")
     return MatchState(cfg, "practice", {"P1": p1_spec, "P2": p2_spec},
                       practice={"games": games, "p1_char": p1_char, "p2_char": p2_char})

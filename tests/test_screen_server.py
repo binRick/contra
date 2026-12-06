@@ -170,15 +170,11 @@ def test_boot_writes_to_its_own_states_not_the_official_ones(tmp_path):
     import dataclasses
 
     from referee.config import load_config
-    from referee.menus import available_matchups, boot_state_path, start_state_path
+    from referee.menus import boot_state_path, start_state_path
 
     cfg = dataclasses.replace(load_config(), states_dir=tmp_path / "mine", start_states_dir=tmp_path / "official")
-    assert boot_state_path(cfg, "scorpion", "subzero").parent == tmp_path / "mine"
-    assert start_state_path(cfg, "scorpion", "subzero").parent == tmp_path / "official"
-    assert available_matchups(cfg) == []
-    (tmp_path / "official").mkdir()
-    (tmp_path / "official" / "start-subzero-scorpion.state").write_bytes(b"s")
-    assert available_matchups(cfg) == [("subzero", "scorpion")]
+    assert boot_state_path(cfg).parent == tmp_path / "mine"
+    assert start_state_path(cfg).parent == tmp_path / "official"
 
 
 def test_game_started_builds_a_model_for_the_game(tmp_path):
