@@ -5,8 +5,8 @@ Everything is read from the tape's effective (non-voided) records. Players are k
 the ones the players saw when asked, i.e. the state at the start of the decision.
 
 Events within a decision block use its post-block facts, including the final shortened block. Older tapes
-without post-block facts count transitions at the later decision. Events land in the decision's stage. A death (died()) is a commando going from alive to
-dying, respawning or out. "down" counts the pause records naming the AI's seat (a player down after too many failed
+without post-block facts count transitions at the later decision. Events land in the decision's stage. A death (died()) is an alive commando going to dying, respawning or out,
+or a protected respawning commando going to dying or out. "down" counts the pause records naming the AI's seat (a player down after too many failed
 answers in a row, or lost); they are read from the raw tape, since a resume voids them. Continues are not applicable:
 a run ends at its first game over, so no run ever uses one.
 """
@@ -55,8 +55,9 @@ def _think(xs: list[float]) -> dict:
 
 
 def died(prev: dict, cur: dict) -> bool:
-    """One commando's facts at two decisions in a row: alive before, dying, respawning or out now."""
-    return prev["state"] == "alive" and cur["state"] in ("dying", "respawning", "out")
+    """A new death, including a pit death during protection; dying-to-drop-in adds no death."""
+    return (prev["state"] == "alive" and cur["state"] in ("dying", "respawning", "out")
+            or prev["state"] == "respawning" and cur["state"] in ("dying", "out"))
 
 
 def scored(prev: dict, cur: dict) -> bool:

@@ -69,6 +69,7 @@ class Answer:
     discarded: list[str] = field(default_factory=list)
     dispatched: float | None = None  # time.monotonic() just before the decide message was written
     received: float | None = None  # time.monotonic() when the reply's complete line was read
+    delivered: bool = True  # a failed question delivery always voids the two-seat decision
 
 
 _EXITED = object()  # resolves a pending decision when the player is down
@@ -366,7 +367,7 @@ class PlayerProcess:
         await self._reader_caught_up(until)
 
     def _mark_down(self, at: float) -> None:
-        if self.down_at is None:
+        if self.down_at is None or at < self.down_at:
             self.down_at = at
             self.down_event.set()
 
@@ -432,7 +433,9 @@ class PlayerProcess:
         payload = (json.dumps(message) + "\n").encode()  # prepare before starting this seat's clock
         t0 = time.monotonic()
         if not self.alive:
-            return self._answer("down", None, None, self.exit_reason or "not_running", 0.0, t0, None)
+            a = self._answer("down", None, None, self.exit_reason or "not_running", 0.0, t0, None)
+            a.delivered = False
+            return a
         decision = message["decision"]
         dispatched = time.monotonic()  # taken before the decision is pending: any line read earlier is stale
         pending = self._loop.create_future()
@@ -462,7 +465,9 @@ class PlayerProcess:
             self._current = self._pending = self._deadline = None
         if got is _EXITED:
             seconds = time.monotonic() - dispatched
-            return self._answer("down", None, None, await self.down_reason(), seconds, dispatched, None)
+            a = self._answer("down", None, None, await self.down_reason(), seconds, dispatched, None)
+            a.delivered = delivered
+            return a
         if got is None:
             return self._answer("late", None, None, None, timeout_s, dispatched, None)
         text, parsed, problem, received = got

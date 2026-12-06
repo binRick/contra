@@ -140,3 +140,56 @@ async def test_a_side_that_misses_its_deadline_and_then_exits_does_not_void_it(c
         assert down == {} and answers["P1"].status == "ok" and answers["P2"].status in ("late", "down")
     finally:
         await stop(g)
+
+
+@pytest.mark.parametrize('blocked', ['P1', 'P2'])
+async def test_undelivered_question_voids_both_seats(cfg, tmp_path, monkeypatch, blocked):
+    import dataclasses
+    fast = dataclasses.replace(cfg, answer_timeout_s=0.1)
+    g = await game(fast, tmp_path, player(), player())
+    async def blocked_write(payload):
+        await asyncio.Event().wait()
+    monkeypatch.setattr(g.players[blocked], '_write', blocked_write)
+    try:
+        answers, down = await g._ask_both(messages())
+        assert set(down) == {blocked}
+        assert answers[blocked].status == 'down' and not answers[blocked].delivered
+        assert answers['P2' if blocked == 'P1' else 'P1'].status == 'ok'
+    finally:
+        await stop(g)
+
+
+@pytest.mark.parametrize('exit_first', [True, False])
+async def test_earlier_eof_wins_regardless_of_callback_order(cfg, tmp_path, monkeypatch, exit_first):
+    from referee.player import Answer
+    g = await game(cfg, tmp_path, player(), player())
+    now = time.monotonic()
+    early, later = now - 0.2, now - 0.05
+    async def p1_ask(message, timeout):
+        p = g.players['P1']
+        if exit_first:
+            p._mark_down(later)
+            p._post(('eof', early))
+        else:
+            p._post(('eof', early))
+            p.sync()
+            p._mark_down(later)
+        return Answer('ok', None, None, None, 0.1, dispatched=now-1, received=now-0.3)
+    async def p2_ask(message, timeout):
+        return Answer('ok', None, None, None, 0.1, dispatched=now-1, received=now-0.1)
+    monkeypatch.setattr(g.players['P1'], 'ask', p1_ask)
+    monkeypatch.setattr(g.players['P2'], 'ask', p2_ask)
+    try:
+        answers, down = await g._ask_both(messages())
+        assert set(down) == {'P1'} and g.players['P1'].down_at == early
+    finally:
+        await stop(g)
+
+
+def test_process_down_precedes_a_later_error_signal(cfg, tmp_path):
+    from types import SimpleNamespace
+    from referee.player import Answer
+    spec = RunSpec('t', 1, Seat('a', 'dummy:idle', 'bill'), Seat('b', 'dummy:idle', 'lance'), Path('x'), 'T')
+    g = run_mod._Run(None, spec, cfg, tmp_path, None)
+    g.players = {'P1': SimpleNamespace(down_at=10), 'P2': SimpleNamespace(down_at=None)}
+    assert g._down_times({'P1': Answer('down', None, None, 'usage_limit', 1, received=11)}) == {'P1': 10}

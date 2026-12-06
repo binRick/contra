@@ -296,8 +296,10 @@ decision is completed (its frames run, with no buttons for the failing side) and
 A decision is *open* from the moment its `decide` messages are sent until it *closes*. Each side's closing moment
 is when the referee has received its whole reply line (its line feed, as in section 2), or its deadline (20 seconds
 after its `decide` message was sent) if no reply came by then. The decision closes at the later of the two sides'
-closing moments. A player goes down at the moment the referee sees its process has exited (it checks at least every
-0.05 seconds), its standard output closes, a write to it fails, or its `error` signal is received. All these moments
+closing moments. A question that cannot be delivered always voids the decision for both sides. A player goes down
+at the earliest recorded observation of process exit, standard-output closure, failed write, or its `error` signal.
+The process watcher polls on the event loop with a nominal 0.05-second interval; synchronous referee work can delay
+an exit observation. Standard-output receipt and closure are timestamped separately by the reader thread. All these moments
 are taken on the same monotonic clock as in section 2, and only the moments decide, not the order in which the
 referee happens to look at them.
 

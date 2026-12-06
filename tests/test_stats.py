@@ -193,3 +193,11 @@ def test_post_block_events_are_not_counted_again_next_decision(tmp_path):
     b = dec(2, p1=cmd(lives=0, state='respawning'), p2=cmd(lives=0))
     b['facts_after'] = b['facts']
     assert rep(tmp_path, [a, b])['players']['claude']['lives_stolen'] == 1
+
+
+def test_pit_death_during_respawn_protection_counts_once(tmp_path):
+    r = rep(tmp_path, [dec(1, p1=cmd(state='respawning')), dec(2, p1=cmd(state='dying')),
+                       dec(3, p1=cmd(state='respawning')), dec(4, p1=cmd(state='alive'))],
+            result={'run_id': 'r1', 'status': 'complete', 'outcome': 'ending', 'stage': 1})
+    assert len(r['players']['claude']['deaths']) == 1
+    assert r['players']['claude']['deaths'][0]['decision'] == 2

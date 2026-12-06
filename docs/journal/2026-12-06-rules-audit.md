@@ -19,3 +19,13 @@ Focused verification: 110 rules/ROM/workspace/statistics checks and 79 player-pr
 Actual workspaces were refreshed as their respective users using only managed paths. Both revision comparisons printed REVISION MATCH. Under both identities, known other-workspace and operator rule paths were unreadable; screenshot root was readable and not writable.
 
 The broad local default run completed 418 checks with two failures: a strict wall-clock assertion under concurrent testing (all eight cases passed on rerun) and a screen-only test's fictitious usernames, now explicitly mocked (passed). The independent full mini run began before the final fixture/assertion and mock corrections; its results remain under review. Shell syntax and git whitespace checks passed.
+
+## Final review of 0026d06
+
+Codex withheld sign-off on four remaining issues. The second fix pass carries failed-delivery status into the two-seat ruling, takes the earliest down observation including queued EOF and error signals, settles reader handoffs before ruling, describes the event-loop exit poll as nominal rather than a hard 50 ms guarantee, and counts a protected respawning commando's pit death without counting the subsequent drop-in twice. Regressions cover both seats and both callback orders.
+
+The clean default suite on 0026d06 passed 420 tests (5 deselected). The full mini suite passed 420 tests including the 12,602-decision practice, bit-for-bit replay verification and video/audio smoke test. Its four failures were the old Stage 8 score assertion, two since-fixed permission/user mocks, and an operator-account integration check on mini where those accounts do not exist; that integration check now skips on hosts without the configured accounts. Targeted final-revision checks are recorded below.
+
+Claude's final sign-off call returned: “You've hit your weekly limit · resets Dec 8 at 4am (America/New_York)”. Dual sign-off is pending; do not proceed to player builds. No replacement model was used.
+
+Second-pass targeted verification: 49 decision-close, statistics and rulebook-contract checks passed. Both refreshed player workspaces again printed REVISION MATCH.

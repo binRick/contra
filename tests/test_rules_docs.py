@@ -52,7 +52,7 @@ def test_rules_numbers_match_contra_toml():
               f"{MAX_LINE_BYTES} bytes", f"{MAX_RUN_FRAMES} frames", f"first {OVERLONG_PREFIX_BYTES} bytes",
               "usage_limit", "auth", "unavailable"]:
         assert s in FLAT, s
-    assert EXIT_POLL_S <= 0.05 and "at least every 0.05 seconds" in FLAT
+    assert EXIT_POLL_S <= 0.05 and "nominal 0.05-second interval" in FLAT
     for key in ("claude", "chatgpt"):
         info = r.players[key]
         assert info.model in RULES and info.effort == "low"

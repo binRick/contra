@@ -285,6 +285,12 @@ def test_practice_keeps_screenshots_beside_the_tapes(tmp_path, monkeypatch):
 
 def test_series_cli_refuses_an_empty_screenshot_root(tmp_path):
     cfg = load_config()
+    import pwd
+    try:
+        for info in cfg.players.values():
+            pwd.getpwnam(info.run_as)
+    except KeyError:
+        pytest.skip("requires configured player accounts on the operator Mac")
     if series_mod._operator() in (cfg.players["claude"].run_as, cfg.players["chatgpt"].run_as):
         pytest.skip("run by a player user")
     p = subprocess.run([sys.executable, "-m", "referee", "series", "--claude", str(cfg.players["claude"].dir),

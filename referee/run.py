@@ -85,7 +85,7 @@ def _wall_ms() -> int:
 
 def _answer_record(a: Answer) -> dict:
     """seconds is from dispatch to the complete reply line, both on the monotonic clock (t_dispatch, t_receipt)."""
-    return {"status": a.status, "seconds": round(a.seconds, 3), "raw": a.raw,
+    return {"status": a.status, "delivered": a.delivered, "seconds": round(a.seconds, 3), "raw": a.raw,
             "why": a.reply.why if a.reply else None,
             "to_partner": a.reply.to_partner if a.reply else None, "reason": a.error, "discarded": a.discarded,
             "t_dispatch": None if a.dispatched is None else round(a.dispatched, 4),
@@ -336,6 +336,8 @@ class _Run:
         try:
             await asyncio.sleep(0)  # both asks dispatch before anything is judged
             while True:
+                observed = time.monotonic()
+                await asyncio.gather(*(p.caught_up(observed) for p in self.players.values()))
                 for p in self.players.values():
                     p.sync()
                 answers = {s: t.result() for s, t in tasks.items() if t.done()}
@@ -348,7 +350,7 @@ class _Run:
                     downs = self._down_times(answers)
                     if len(answers) == len(SIDES):
                         closed = max(self._closes_at(s, a, downs) for s, a in answers.items())
-                        void = any(t <= closed for t in downs.values())
+                        void = any(not a.delivered for a in answers.values()) or any(t <= closed for t in downs.values())
                     else:
                         void = True  # a side was still being waited for when the first down came
                     if not void:
@@ -376,10 +378,11 @@ class _Run:
         out = {}
         for s in SIDES:
             a, p = answers.get(s), self.players[s]
+            times = [p.down_at] if p.down_at is not None else []
             if a is not None and a.status == "down" and a.received is not None:
-                out[s] = a.received
-            elif p.down_at is not None:
-                out[s] = p.down_at
+                times.append(a.received)
+            if times:
+                out[s] = min(times)
             elif a is not None and a.status == "down":
                 out[s] = time.monotonic()
         return out
