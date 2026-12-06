@@ -4,6 +4,7 @@ A libretro core keeps global state, so only one Core may exist per process.
 """
 import ctypes as C
 import os
+import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -170,7 +171,13 @@ class Core:
     # --- public API ------------------------------------------------------
     def load_game(self, rom: RomImage) -> None:
         self._rom_buf = C.create_string_buffer(rom.data, len(rom.data))  # kept alive while the game runs
-        self._game = _GameInfo(rom.name.encode(), C.cast(self._rom_buf, C.c_void_p), len(rom.data), None)
+        # FCEUmm refuses a game whose path is not a readable file (it wants need_fullpath), so the ROM also goes
+        # to a private temp file; the path is what it checks, the data is what we hand it.
+        self._rom_dir = tempfile.TemporaryDirectory(prefix="contra-rom-")
+        rom_file = Path(self._rom_dir.name) / rom.name
+        rom_file.write_bytes(rom.data)
+        self._game_path = C.c_char_p(str(rom_file).encode())  # kept alive: the core may hold the pointer
+        self._game = _GameInfo(self._game_path, C.cast(self._rom_buf, C.c_void_p), len(rom.data), None)
         with _quiet_stdout():
             ok = self._lib.retro_load_game(C.byref(self._game))
         if not ok:
@@ -224,3 +231,7 @@ class Core:
             self._lib.retro_unload_game()
             self._loaded = False
             self._lib.retro_deinit()
+        rom_dir = getattr(self, "_rom_dir", None)
+        if rom_dir is not None:
+            rom_dir.cleanup()
+            self._rom_dir = None

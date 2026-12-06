@@ -4,7 +4,7 @@ sha1 = "979494e7869ac7ab4815fdbd1dc99f893f713fbf"  # headerless
 
 [core]
 path = "cores/fceumm_libretro.dylib"
-sha1 = "TBD-task-2"
+sha1 = "2ccfbd12e69f27c1a7d4462b093447d0628cad8c"
 
 [rules]
 frames_per_decision = 12

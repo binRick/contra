@@ -8,41 +8,60 @@ from referee.emulator import Emulator, EmulatorError
 
 pytestmark = pytest.mark.rom
 
-BUTTONS = ("up", "down", "left", "right", "HP", "LP", "HK", "LK", "BL")
+# libretro joypad bits of the NES pad: B, SELECT, START, up, down, left, right, A. Start is never pressed, so a
+# scripted run cannot pause the game or leave the title screen differently.
+PAD_BITS = (1 << 0, 1 << 2, 1 << 4, 1 << 5, 1 << 6, 1 << 7, 1 << 8)  # B, SELECT, up, down, left, right, A
 
 
-def scripted_inputs(seed: int, frames: int) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
-    """Seeded random button sets for both players, one pair per frame."""
+def scripted_inputs(seed: int, frames: int) -> list[tuple[int, int]]:
+    """Seeded random raw pad masks for both players, one pair per frame (Start excluded)."""
     rng = random.Random(seed)
 
-    def pick() -> tuple[str, ...]:
-        return tuple(b for b in BUTTONS if rng.random() < 0.2)
+    def pick() -> int:
+        return sum(b for b in PAD_BITS if rng.random() < 0.2)
 
     return [(pick(), pick()) for _ in range(frames)]
 
 
+def run(emu, script):
+    return [emu.step_raw(p1, p2) for p1, p2 in script]
+
+
 def test_geometry_and_timing(emu):
-    assert (emu.width, emu.height) == (256, 224) and 59.9 < emu.fps < 60.2 and emu.sample_rate > 30000
+    assert (emu.width, emu.height) == (256, 240) and 60.0 < emu.fps < 60.2 and emu.sample_rate >= 32000
 
 
-def test_ram_is_128k(emu):
-    assert len(emu.ram()) == 131072
+def test_ram_is_2k(emu):
+    assert len(emu.ram()) == 2048
 
 
-def test_same_inputs_same_frames(emu):
+def test_same_inputs_same_hashes(emu):
+    script = scripted_inputs(seed=1, frames=600)
+    emu.power_on()
+    a = run(emu, script)
+    emu.power_on()  # a fresh power-on stands in for a fresh emulator: libretro cores are global per process
+    b = run(emu, script)
+    assert a == b and len(set(a)) > 1
+
+
+def test_state_roundtrip(emu):
+    script = scripted_inputs(seed=2, frames=600)
+    emu.power_on()
+    run(emu, script[:300])
     s = emu.save_state()
-    script = scripted_inputs(seed=3, frames=600)
-    a = [emu.step(p1, p2) for p1, p2 in script]
+    a = run(emu, script[300:])
     emu.load_state(s)
-    b = [emu.step(p1, p2) for p1, p2 in script]
-    assert a == b and len(set(a)) > 50
+    b = run(emu, script[300:])
+    assert a == b
 
 
-def test_audio_flows(emu):
+def test_audio_per_frame(emu):
     emu.take_audio()
-    for _ in range(60):
-        emu.step((), ())
-    assert len(emu.take_audio()) > 4 * 30000 * 0.9
+    n = 120
+    for _ in range(n):
+        emu.step_raw(0, 0)
+    samples = len(emu.take_audio()) / 4  # 16-bit stereo
+    assert samples / n == pytest.approx(emu.sample_rate / emu.fps, rel=0.02)
 
 
 def test_wrong_core_hash_refused(cfg_with_bad_core_sha1):
@@ -52,7 +71,7 @@ def test_wrong_core_hash_refused(cfg_with_bad_core_sha1):
 
 def test_png_roundtrip(emu):
     img = Image.open(io.BytesIO(emu.frame_png()))
-    assert img.size == (256, 224)
+    assert img.size == (256, 240)
 
 
 def test_load_state_restores_frame(emu):
@@ -60,7 +79,7 @@ def test_load_state_restores_frame(emu):
         emu.step((), ())
     png, s = emu.frame_png(), emu.save_state()
     for p1, p2 in scripted_inputs(seed=7, frames=120):
-        emu.step(p1, p2)
+        emu.step_raw(p1, p2)
     assert emu.frame_png() != png  # the screen moved on, so the restore is what brings it back
     emu.load_state(s)
     assert emu.frame_png() == png
@@ -92,7 +111,7 @@ def test_power_on_replays_the_boot(emu):
     assert emu.frame_count == 0
     a = [emu.step((), ()) for _ in range(300)]
     for p1, p2 in scripted_inputs(seed=5, frames=60):
-        emu.step(p1, p2)
+        emu.step_raw(p1, p2)
     emu.power_on()
     b = [emu.step((), ()) for _ in range(300)]
     assert a == b and len(set(a)) > 1
