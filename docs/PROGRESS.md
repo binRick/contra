@@ -31,7 +31,7 @@ Design: `docs/superpowers/specs/2026-12-05-contra-coop-design.md` · Plan: `docs
 
 ## Next (see `rules/RUNBOOK.md`)
 1. Player users/workspaces created; setup checks passed after the replay packaging fix (2026-12-06).
-2. Rules review by each AI (in progress).
+2. Codex signed off on `4dcbb42`; Claude final review is pending its weekly quota reset (Dec 8, 4 a.m. Eastern). See `rules/SIGNOFF.md`.
 3. Each AI builds its player.
 4. Practice runs, then training.
 5. Rule check, then the official series and renders.

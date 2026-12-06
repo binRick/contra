@@ -43,3 +43,9 @@ Third-pass verification: all 95 player-process and decision-close tests passed, 
 Codex independently passed all four EOF regressions and accepted the late-answer correction, but found the alternative acceptance path after `_settle()` supplied the last answer. The final refactor routes every complete answer pair through the same reader settlement and down-time recomputation. A two-closure real-pipe regression forces the formerly separate path for both seat orders.
 
 Final decision-close suite: 18 passed, including both two-closure seat orders. Both workspace revision comparisons passed after refresh.
+
+## Final status
+
+Codex (`gpt-6.2-astra`, high reasoning) signed off on `4dcbb425134e9c994d2610451e3314ecdb1c401c`. It independently reran all six focused real-pipe cases, including both two-closure seat orders, and all passed. Its approval and validation limits are recorded in `rules/SIGNOFF.md`. Claude approval is pending its quota reset; no player builds, practice, training or official series were started.
+
+On final code revision `4dcbb42`, all 34 run-loop integration tests passed (114.61 s), all 18 decision-close tests passed, and Codex independently passed the six focused real-pipe cases. Final workspace comparisons both printed REVISION MATCH. All code fixes were committed and pushed to main; the sign-off record is a documentation-only follow-up.
