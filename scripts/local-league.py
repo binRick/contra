@@ -187,7 +187,7 @@ if __name__=='__main__':
     try:
         asyncio.run(worker(args))
         if read(args.root/'status.json',{}).get('state')=='complete':
-            try:subprocess.run([sys.executable,str(Path(__file__).with_name('league-highlights.py')),'--root',str(args.root)],check=True)
+            try:subprocess.run([sys.executable,str(Path(__file__).with_name('league-highlights.py')),'--root',str(args.root),'--endpoint',args.endpoint],check=True)
             except Exception as error:write(args.root/'highlights-error.json',{'error':str(error)})
     except BlockingIOError:
         print('another worker already holds the league lock')

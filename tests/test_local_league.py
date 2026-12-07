@@ -18,3 +18,11 @@ def test_unavailable_models_are_never_scheduled():
     models={'a':{'status':'ready','vision':False},'b':{'status':'ready','vision':False},'c':{'status':'unavailable','vision':True}}
     assert len(M['schedule'](models))==6
     assert all('c' not in (j['p1'],j['p2']) for j in M['schedule'](models))
+
+
+def test_public_host_names_are_withheld_without_blocking_model_names():
+    h=runpy.run_path(str(Path(__file__).resolve().parent.parent/'scripts/league-highlights.py'))
+    assert h['public_text_ok']('Qwen3 4B and Granite on the waterfall camera.')
+    assert not h['public_text_ok']('on a Mac')
+    assert not h['public_text_ok']('mini hardware')
+    assert not h['public_text_ok']('macOS')

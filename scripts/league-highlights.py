@@ -5,8 +5,12 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 from referee.config import load_config
 from referee.emulator import Emulator
+from referee.tape import TapeReader
 from replay.video import render_video
 s=importlib.util.spec_from_file_location('models',Path(__file__).with_name('league-models.py'));m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+
+def public_text_ok(text):
+    return re.search(r'\b(mac|macos|mini)\b',text,re.I) is None
 
 def choose(root,limit):
     completed=json.loads((root/'completed.json').read_text());rows=[]
@@ -25,13 +29,13 @@ def choose(root,limit):
     return out
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True);p.add_argument('--limit',type=int,default=6);p.add_argument('--no-editor',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True);p.add_argument('--limit',type=int,default=6);p.add_argument('--no-editor',action='store_true');p.add_argument('--endpoint',default='http://127.0.0.1:11446');a=p.parse_args()
     m.mounted();a.root.resolve().relative_to(Path('/Volumes/SharedSSD'))
     lock=(a.root/'highlights.lock').open('a+')
     try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:raise SystemExit('highlight worker already running')
     folder=a.root/'highlights';folder.mkdir(exist_ok=True)
-    rows=choose(a.root,a.limit);roster=json.loads((a.root/'roster.json').read_text());endpoint='http://127.0.0.1:11446'
+    rows=choose(a.root,a.limit);roster=json.loads((a.root/'roster.json').read_text());endpoint=a.endpoint
     editor=next((roster[k]['tag'] for k in ('qwen8','qwen4','llama3') if roster.get(k,{}).get('status')=='ready'),None)
     for row in rows:
         job=row['job'];packet={'status':'evidence packet; not an approved script','evidence':row}
@@ -43,7 +47,7 @@ if __name__=='__main__':
                   'options':{'num_ctx':8192,'num_predict':1024,'temperature':0.2}}
                 with m.api(endpoint,'/api/chat',request,timeout=180) as response:result=json.load(response)
                 draft=json.loads(result['message']['content'])
-                if re.search(r'\b(mac|macos|mini)\b',json.dumps(draft),re.I):raise ValueError('public host-name policy failed')
+                if not public_text_ok(json.dumps(draft)):raise ValueError('public host-name policy failed')
                 packet['local_editor']=editor;packet['outline_unverified']=draft
             except Exception as error:packet['editor_error']=str(error)
         m.save(folder/(job['id']+'.json'),packet)
@@ -58,6 +62,9 @@ if __name__=='__main__':
         for row in rows:
             job=row['job'];out=folder/(job['id']+'-raw.mp4')
             try:
+                reader=TapeReader(a.root/'runs'/job['id']/'run1')
+                text=json.dumps({'header':reader.meta.get('header_label'),'seats':{s:{k:v for k,v in p.items() if k in ('player','model','effort')} for s,p in reader.meta['seats'].items()},'answers':[r.get('answers') for r in reader.effective_records()]})
+                if not public_text_ok(text):raise ValueError('public host-name policy failed for recorded on-screen text; clip withheld')
                 render_video(a.root/'runs'/job['id']/'run1',out,cfg,emu,layout='vertical',cards=False)
                 print('RAW HIGHLIGHT',out,flush=True)
             except Exception as error:m.save(folder/(job['id']+'-render-error.json'),{'error':str(error)})
