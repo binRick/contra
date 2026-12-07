@@ -95,7 +95,14 @@ def render(story,root,assets,out):
         first=[preview_png(r,emu) for r in readers]
         last=[preview_png(r,emu,True) for r in readers]
         # These calls independently verify every recorded frame/state while exporting gameplay.
-        footage=[[f.png for f in rerun(r.dir,cfg,emu,with_states=False)] for r in readers]
+        footage=[];game_audio=[];source_rate=round(emu.sample_rate)
+        for r in readers:
+            frames=[];sounds=[]
+            for f in rerun(r.dir,cfg,emu,with_states=False):
+                frames.append(f.png);sounds.append(f.audio)
+            footage.append(frames)
+            game_audio.append(np.frombuffer(b''.join(sounds),dtype='<i2').reshape(-1,2).astype(np.float32)/32768)
+
         control=TapeReader(root/'local-rescue-control-20261206/run1')
         control_after=preview_png(control,emu,True)
         c=[r for r in control.effective_records() if r['type']=='decision'][0]
@@ -131,6 +138,21 @@ def render(story,root,assets,out):
     mix=np.zeros((math.ceil(sum(counts)/FPS*SR),2),dtype=np.float32)
     for start,a in zip(starts,clips):
         n=round((start+0.18)*SR);mix[n:n+len(a)]+=a
+    # Actual match audio, time-stretched to the labeled slow replay. No invented effects or looping.
+    for trial,a in enumerate(game_audio):
+        raw=out.parent/f'{story}-game-{trial}.wav';slow=out.parent/f'{story}-game-{trial}-slow.wav'
+        raw.parent.mkdir(parents=True,exist_ok=True);sf.write(raw,a,source_rate)
+        target=len(footage[trial])/FPS;ratio=(len(a)/source_rate)/target
+        subprocess.run(['ffmpeg','-y','-v','error','-i',str(raw),'-af',f'atempo=0.5,atempo={ratio/0.5},lowpass=f=3500','-ar',str(SR),str(slow)],check=True)
+        a,rate=sf.read(slow,always_2d=True);nframes=round(target*SR)
+        a=a[:nframes,:2];a*=0.5/max(float(np.abs(a).max()),1e-8)
+        edge=min(round(0.06*SR),len(a)//2);ramp=np.sin(np.linspace(0,np.pi/2,edge))**2
+        a[:edge]*=ramp[:,None];a[-edge:]*=ramp[::-1,None]
+        start=starts[2]+sum(len(f)/FPS for f in footage[:trial]);n=round(start*SR)
+        t=np.arange(len(a))/SR+start
+        speech_end=starts[2]+0.18+len(clips[2])/SR
+        gain=0.10+0.55*np.clip((t-speech_end)/0.3,0,1)
+        mix[n:n+len(a)]+=a*gain[:,None]
     peak=float(np.abs(mix).max());mix*=0.80/max(peak,1e-8)
     tail=int(1.5*SR);mix[-tail:]*=np.linspace(1,0,tail)[:,None]
     out.parent.mkdir(parents=True,exist_ok=True);premix=out.with_suffix('.wav');sf.write(premix,mix,SR,subtype='PCM_24')
@@ -147,7 +169,7 @@ def render(story,root,assets,out):
         text(bases[4],'SCRIPTED BASELINE / SAME SAVED STATE',(94,1202),25,YELLOW)
         d.rectangle((64,1845,1016,1910),fill=BG)
         text(bases[4],'Scripted mechanic check / this input was not AI-selected',(64,1853),27,MUTED)
-    timeline={'story':story,'duration':sum(counts)/FPS,'cuts':starts[1:].tolist(),'clips': [str(assets/'voice'/f'{story}-{i}-trim.wav') for i in range(6)],'frames_verified':sum(map(len,footage))}
+    timeline={'story':story,'duration':sum(counts)/FPS,'cuts':starts[1:].tolist(),'clips': [str(assets/'voice'/f'{story}-{i}-trim.wav') for i in range(6)],'frames_verified':sum(map(len,footage)),'match_audio':True,'match_audio_source':'recorded native audio, stretched to replay speed; narration ducking'}
     out.with_suffix('.json').write_text(json.dumps(timeline,indent=2)+'\n')
     log=out.with_suffix('.ffmpeg.log').open('w')
     cmd=['ffmpeg','-y','-v','warning','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','pipe:0','-i',str(premix),'-c:v','libx264','-preset','veryfast','-crf','20','-threads','2','-pix_fmt','yuv420p','-c:a','aac','-b:a','160k','-shortest','-movflags','+faststart',str(out)]
@@ -162,6 +184,8 @@ def render(story,root,assets,out):
                     trial=1 if index<len(footage[0]) else 2
                     ImageDraw.Draw(im).rectangle((92,342,988,393),fill='#03070d')
                     text(im,f"TRIAL {trial} / P2: {readers[trial-1].meta['seats']['P2']['player'].upper()} / 0.5x REPLAY",(116,352),28,YELLOW,True)
+                if scene==2 and n/FPS>len(clips[2])/SR+0.5:
+                    text(im,'MATCH AUDIO',(118,1125),34,YELLOW,True)
                 subtitle(im,lines[scene],n/FPS-0.18,len(clips[scene])/SR)
                 if n==min(30,count-1):im.save(qa/f'{scene}.png')
                 proc.stdin.write(im.tobytes())

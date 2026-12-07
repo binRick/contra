@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Facts-only Ollama player. Every button and word is model output; no policy fallback."""
 import json
+import base64
 import sys
 import urllib.request
 from pathlib import Path
@@ -49,6 +50,7 @@ def wire_answer(raw):
 def main():
     settings = json.loads(Path(sys.argv[1]).read_text())
     history = []
+    prompt = settings.get('prompt', SYSTEM)
     for line in sys.stdin:
         message = json.loads(line)
         if message['type'] == 'bye':
@@ -57,18 +59,22 @@ def main():
             continue
         # Fixed field selection and a fixed history window; no interpretation of game state.
         observation = {k: message[k] for k in ('decision', 'side', 'facts', 'partner_said')}
+        user = {'role': 'user', 'content': json.dumps(observation)}
+        if settings.get('vision'):
+            user['images'] = [base64.b64encode(Path(message['screenshot']).read_bytes()).decode()]
         payload = {'model': settings['model'], 'stream': False,
-                   'messages': [{'role': 'system', 'content': SYSTEM}, *history[-4:],
-                                {'role': 'user', 'content': json.dumps(observation)}],
+                   'messages': [{'role': 'system', 'content': prompt}, *history[-4:],
+                                user],
                    'format': schema(message['decision']),
-                   'options': {'num_ctx': 4096, 'num_predict': 256, 'temperature': 0.2, 'seed': 17}}
+                   'options': {'num_ctx': settings.get('context', 4096), 'num_predict': 256, 'temperature': 0.2, 'seed': 17}}
         if settings['model'].startswith('qwen3'):
             payload['think'] = False
         try:
             req = urllib.request.Request(settings['endpoint'] + '/api/chat', data=json.dumps(payload).encode(),
                                          headers={'Content-Type': 'application/json'})
-            with urllib.request.urlopen(req, timeout=18) as response:
+            with urllib.request.urlopen(req, timeout=settings.get('timeout_s', 18)) as response:
                 result = json.load(response)
+            print('[provider] '+json.dumps({k: result.get(k) for k in ('model','done_reason','prompt_eval_count','eval_count','eval_duration')}), file=sys.stderr, flush=True)
             raw = result['message']['content']
             print('[model] '+json.dumps(raw), file=sys.stderr, flush=True)
             wire = wire_answer(raw)

@@ -45,3 +45,13 @@ Granite 3.3 2B pilot runs are complete, with two narrated vertical drafts: rescu
 limits and results are in `docs/LOCAL-PILOT.md` and `docs/content/2026-12-06-local-pilots/results.json`. The original
 Claude/ChatGPT series remains separate and unstarted. Next useful content experiment: compare facts-only control
 with a vision-capable local model, or test a clearer state representation while holding the model fixed.
+
+## SSD league (2026-12-06)
+
+Two approved pilot Shorts are queued in `~/repos/yt/UPLOAD_QUEUE.md`, unscheduled. Native match audio was added
+under replay breaks and both mixes passed QA. Public copy omits hardware and host names.
+
+A dedicated SSD-backed nine-model download/league pipeline is active. The complete target roster yields 216
+facts-only and 18 vision-assisted seat-swapped trials. Exact installed models and running state are checkpointed
+on the SSD; do not claim the league finished from this note. A real two-model smoke match replayed correctly,
+and a resume test confirmed a completed capped tape was not extended. See `docs/LOCAL-LEAGUE.md`.

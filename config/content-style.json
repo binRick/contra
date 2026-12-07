@@ -1,0 +1,5 @@
+{
+  "public_copy": {"omit_host_names": true, "forbidden_hardware_terms": ["Mac", "macOS", "mini"]},
+  "editing": {"native_match_audio": true, "audio_policy": "Use the recorded game audio during selected match/replay breaks; duck it under narration and bring it forward when narration pauses. Match the sound to the displayed gameplay, fade edges, and run audio QA."},
+  "publishing": {"approved_videos_go_to_release_queue": true, "auto_publish_tournament_outputs": false}
+}
