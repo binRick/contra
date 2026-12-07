@@ -1,0 +1,4 @@
+One button brings your teammate back. This time, one AI actually pressed it.
+Qwen eight B was eliminated. On its first decision, it pressed jump, borrowed the spare life, and returned.
+Gemma said, jump to avoid the approaching enemy. But the button it chose was up. These models received text facts, not images.
+One controlled setup. One decision. This is a rescue, not a model ranking. The words and the buttons tell different stories.

@@ -1,0 +1,158 @@
+{
+  "trial": "facts-rescue-gemma4-qwen8",
+  "decision": 1,
+  "replay_verified_frames": 12,
+  "condition": "controlled rescue save; text facts only; shared operator-written adapter",
+  "before": {
+    "stage": 1,
+    "phase": "playing",
+    "scroll": 1784,
+    "p1": {
+      "lives": 1,
+      "score": 1300,
+      "x": 176,
+      "y": 100,
+      "state": "alive",
+      "invincible": false,
+      "weapon": "normal",
+      "rapid": false
+    },
+    "p2": {
+      "lives": 0,
+      "score": 0,
+      "x": null,
+      "y": null,
+      "state": "out",
+      "invincible": false,
+      "weapon": "normal",
+      "rapid": false
+    }
+  },
+  "after": {
+    "stage": 1,
+    "phase": "playing",
+    "scroll": 1784,
+    "p1": {
+      "lives": 0,
+      "score": 1300,
+      "x": 176,
+      "y": 100,
+      "state": "alive",
+      "invincible": false,
+      "weapon": "normal",
+      "rapid": false
+    },
+    "p2": {
+      "lives": 0,
+      "score": 0,
+      "x": 32,
+      "y": 39,
+      "state": "respawning",
+      "invincible": true,
+      "weapon": "normal",
+      "rapid": false
+    }
+  },
+  "players": {
+    "P1": {
+      "model": "gemma3:4b",
+      "status": "ok",
+      "why": "Jump to avoid the approaching enemy.",
+      "buttons": [
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ],
+        [
+          "up"
+        ]
+      ]
+    },
+    "P2": {
+      "model": "qwen3:8b",
+      "status": "ok",
+      "why": "borrow life from P1 to re-enter the stage.",
+      "buttons": [
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ],
+        [
+          "jump"
+        ]
+      ]
+    }
+  },
+  "render": {
+    "duration": 29.6,
+    "marks": [
+      4.866666666666666,
+      11.633333333333333,
+      13.633333333333333,
+      21.633333333333333,
+      29.6
+    ],
+    "narration": "Kokoro af_heart",
+    "native_audio_scene": "0.1x slow motion",
+    "evidence": "evidence.json"
+  },
+  "qa": "Final audio 29.6 seconds checked clean; trimmed narration tails clean; gain steady. Visual frames inspected. Not listened to by the assistant."
+}

@@ -3,6 +3,19 @@ from pathlib import Path
 M=runpy.run_path(str(Path(__file__).resolve().parent.parent/'scripts/local-league.py'))
 
 
+def test_fresh_trial_root_creates_state_directory(tmp_path,monkeypatch):
+    prepare=M['prepare_states']
+    seed=tmp_path/'seed.state';seed.write_bytes(b'initial state')
+    monkeypatch.setitem(prepare.__globals__,'SCENARIOS',('jungle',))
+    monkeypatch.setitem(prepare.__globals__,'start_state_path',lambda cfg:seed)
+    class Emulator:
+        def load_state(self,data):self.data=data
+        def save_state(self):return self.data
+    root=tmp_path/'fresh-trial'
+    prepare(root,None,Emulator())
+    assert (root/'states'/'jungle.state').read_bytes()==b'initial state'
+
+
 def test_pairings_cover_every_role_and_keep_vision_separate():
     models={key:{'status':'ready','vision':vision} for key,tag,vision in M['registry'].ROSTER}
     jobs=M['schedule'](models)

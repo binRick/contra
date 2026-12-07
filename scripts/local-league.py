@@ -47,6 +47,7 @@ def schedule(models):
 
 def prepare_states(root,cfg,emu):
     folder=root/'states'
+    folder.mkdir(parents=True,exist_ok=True)
     for scenario in SCENARIOS:
         path=folder/(scenario+'.state')
         if path.exists():continue

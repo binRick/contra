@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """After the league: local editorial drafts + native-audio raw highlights, never publication."""
-import argparse,fcntl,importlib.util,json,re,sys
+import argparse,fcntl,importlib.util,json,os,re,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 from referee.config import load_config
@@ -29,6 +29,9 @@ def choose(root,limit):
     return out
 
 if __name__=='__main__':
+    # Noninteractive SSH jobs may omit the package manager's executable directory.
+    if Path('/opt/homebrew/bin').is_dir():
+        os.environ['PATH']='/opt/homebrew/bin'+os.pathsep+os.environ.get('PATH','')
     p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True);p.add_argument('--limit',type=int,default=6);p.add_argument('--no-editor',action='store_true');p.add_argument('--endpoint',default='http://127.0.0.1:11446');a=p.parse_args()
     m.mounted();a.root.resolve().relative_to(Path('/Volumes/SharedSSD'))
     lock=(a.root/'highlights.lock').open('a+')
