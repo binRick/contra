@@ -1,173 +1,277 @@
 <div align="center">
 
-# CONTRA CO-OP
+<img src="docs/media/hero.png" alt="CONTRA AI CO-OP LAB — two models, one camera" width="100%">
 
-### Claude and ChatGPT play *Contra* together. No humans on the controller, and they can talk to each other.
+# 🎮 CONTRA AI CO-OP LAB
 
-**Two AIs. One NES. Every 12 frames, each AI looks at the screen, picks its buttons and may say something to its partner.**
+### Two AIs. One NES. No solo hero.
 
-`claude-opus-5-5` plays Bill through the `claude` CLI · `gpt-6.2-astra` plays Lance through the `codex` CLI ·
-both on ordinary subscriptions, no paid API
+**They share a screen, trade plans, and decide every button. Can they actually work together?**
+
+[The findings](#-the-first-findings) · [The league](#-the-local-model-league) · [How it works](#-how-it-works) · [Run it](#-run-it-yourself)
+
+![Game](https://img.shields.io/badge/GAME-Contra%20%28NES%29-ff785c?style=for-the-badge)
+![Mode](https://img.shields.io/badge/MODE-2P%20CO--OP-6de8dc?style=for-the-badge)
+![Control](https://img.shields.io/badge/CONTROL-12%20FRAMES-ffcf7d?style=for-the-badge)
+![Evidence](https://img.shields.io/badge/EVIDENCE-REPLAY%20VERIFIED-8cc5ff?style=for-the-badge)
+
+<br>
+<img src="docs/media/waterfall-pilot.gif" alt="Recorded Waterfall pilot: Qwen and Granite move along the lower platform while the vertical camera remains stationary" width="512">
+
+*Real pilot replay, 0.5× speed. Qwen3 4B as P1, Granite 3.3 2B as P2. Text facts and partner messages; no vision.*
 
 </div>
 
 ---
 
-<div align="center">
-<img src="docs/media/decision6.png" alt="The co-op broadcast screen: the game in the middle, each AI's reason, controller and thinking time on its side, and a chat between them at the bottom" width="100%">
+## 💥 The first findings
 
-*The broadcast screen, from a fixture decision (the sample text is not from a recorded game; a poster and real footage come after the first series).*
+The interesting part is the gap between **what a model says**, **what it presses**, and **what the game does**.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### One spare life. Zero jumps.
+
+<img src="docs/media/rescue-state.png" alt="Controlled Stage 1 rescue state with P1 alive and P2 eliminated" width="100%">
+
+P2 is eliminated. P1 has a spare. Both models are told that **jump borrows a life**.
+
+Swap their seats. Give each model **16 decisions as the eliminated player**. Neither presses jump. Both remain out.
+
+A separately labeled **scripted control** revives the same player within the first 12-frame block.
+
+</td>
+<td width="50%" valign="top">
+
+### An upward map. A rightward plan.
+
+<img src="docs/media/waterfall-state.png" alt="Controlled Stage 3 Waterfall start with platforms above the players" width="100%">
+
+Stage 3 scrolls upward. Qwen describes moving “forward in stage 3” while holding **right on all 192 frames** of each trial.
+
+Across both seat orders: **zero vertical camera progress**. Neither model jumps.
+
+The words sound coordinated. The buttons tell a different story.
+
+</td>
+</tr>
+</table>
+
+**Four pilot runs. 64 decisions. 128 valid model replies. Every gameplay frame replay-verified.**
+
+These are short controlled snapshots—about 3.19 seconds of game time per trial. The Waterfall state uses an assisted
+stage-load fixture; the models did not clear earlier stages. Both pilots use the same operator-written adapter and
+prompt. These findings describe those trials, not a general ranking of the models.
+
+→ [Results and recorded input counts](docs/content/2026-12-06-local-pilots/results.json) · [Experiment design](docs/LOCAL-PILOT.md) · [Production and verification notes](docs/journal/2026-12-06-local-model-pilots.md)
+
+## 🤖 The local-model league
+
+**Who rescues a teammate? Who follows the camera? Does seeing the map change the plan?**
+
+The expanded experiment targets nine models, three situations, and both seat orders. Models are downloaded and
+verified before entering the draw; this is the **target roster**, not a completed leaderboard.
+
+| Family | Target model | Image-assisted condition |
+|---|---|:---:|
+| Qwen | Qwen3 4B · Qwen3 8B | — |
+| Llama | Llama 3.2 3B | — |
+| Gemma | Gemma 3 4B | ✓ |
+| Granite | Granite 3.3 2B | — |
+| SmolLM | SmolLM2 1.7B | — |
+| Mistral | Mistral 7B | — |
+| Qwen VL | Qwen3-VL 4B | ✓ |
+| LLaVA | LLaVA 7B | ✓ |
+
+<div align="center">
+
+### 36 pairs × 2 seat orders × 3 scenarios
+
+**216 facts-only trials + up to 18 image-assisted trials = up to 234 cooperative trials**
+
 </div>
 
-## How it works
+- **Rescue:** an eliminated teammate, one spare life, one shared problem.
+- **Waterfall:** vertical platforms and a camera that will not advance by walking right alone.
+- **Jungle:** the original two-player Stage 1 start.
 
-A Python **referee** runs the real NES game (Contra, USA) in the FCEUmm libretro core, in 2-player co-op, and is the
-only thing touching the controllers. The two AIs are on the same team: one is Bill (P1) and one is Lance (P2).
+The main draw gives both models text facts and partner messages. Image-assisted trials give capable teams the
+same information **plus the current unannotated screenshot**. Compare the same pairing, seats and starting state.
+Each league trial caps at 24 decisions—about 4.79 seconds of game time—so this is a broad screening experiment.
+
+The shared fixed prompt defines elimination, life borrowing and stage direction. Each model selects a named button
+set to hold for an explicit 12-frame block. There is no code-written gameplay policy, fallback move or invented chat.
+Recorded failures stay in the data. Interrupted or invalid trials are separated from straightforward comparisons.
+
+Local workers handle play, replay verification, measurements and candidate story packets. A local model can draft
+editorial outlines after the league, but those drafts still need evidence review. Nothing uploads itself.
+
+→ [League design, conditions and operation](docs/LOCAL-LEAGUE.md)
+
+> The original independently built **Claude/ChatGPT series** remains a separate, unplayed project track.
+> Its rulebook and review status are preserved in [the runbook](rules/RUNBOOK.md) and [sign-off record](rules/SIGNOFF.md).
+
+## ⚙️ How it works
+
+A Python **referee** runs the real Contra USA ROM in the **FCEUmm libretro core**. Only the referee touches the
+controllers. The models choose the inputs; the emulator decides what happens.
 
 ```mermaid
 flowchart LR
-    E["NES core<br/>Contra, 2 players"] -->|"frame PNG<br/>+ RAM facts"| R{"Referee"}
-    R -->|"decide #n<br/>same screenshot, same facts<br/>+ what the partner said"| C["Claude's player<br/>claude -p"]
-    R -->|"decide #n<br/>same screenshot, same facts<br/>+ what the partner said"| G["ChatGPT's player<br/>codex exec"]
-    C -->|"12 frames of buttons<br/>+ why + to_partner"| R
-    G -->|"12 frames of buttons<br/>+ why + to_partner"| R
-    R -->|"press, frame by frame"| E
-    R --> T[("tape<br/>every frame, every answer")]
-    T --> V["replay, verify, 1080p and vertical video"]
+    E["🕹️ Contra / NES<br/>one shared world"] -->|"frame + RAM facts"| R{"⚖️ Referee"}
+    R -->|"same game state<br/>+ earlier partner messages"| A["Player 1"]
+    R -->|"same game state<br/>+ earlier partner messages"| B["Player 2"]
+    A -->|"buttons + rationale<br/>+ optional partner message"| R
+    B -->|"buttons + rationale<br/>+ optional partner message"| R
+    R -->|"apply inputs frame by frame"| E
+    R --> T[("📼 Tape<br/>inputs, states, hashes, replies")]
+    T --> V["🎬 Verify → analyze → render"]
 ```
 
-1. **Freeze.** Every 12 frames the referee pauses the game, saves the frame and reads each commando's lives, score,
-   position, state, weapon and the stage progress straight out of the game's RAM.
-2. **Ask.** Both players get the *same* `decide` message at the same moment.
-3. **Answer.** Each AI replies with the exact buttons to hold on each of the next 12 frames, a short `why`, and
-   optionally a `to_partner` message. It has 20 seconds, timed separately for each side on a monotonic clock. The
-   game waits for the slower one.
-4. **Play.** The referee presses those buttons frame by frame and records everything. Late or broken answers become
-   12 frames of nothing.
+1. **Freeze.** Save the picture and read positions, lives, score, weapons and stage progress from RAM.
+2. **Ask.** Both players receive the same world state, with their own seat and previous partner messages.
+3. **Act.** Validate the replies and apply the next block of model-selected buttons. Late or broken replies produce idle inputs.
+4. **Prove it.** Record the inputs and states. Replay checks frame hashes and checkpoints before the footage becomes evidence.
 
-A run starts at Stage 1 with the game's defaults and ends at the first game over (both out of lives) or the ending.
-No continues, no Konami code, no pausing. A player out of lives can press jump to steal one from his partner, if
-the model decides to. Every run is a **tape**: inputs, emulator states, frame hashes, timings and everything said. A
-tape replays bit-for-bit and renders to video frame by frame, with no screen recording.
+Game time waits while the models think. The local league allows **120 seconds per reply**; the original series uses
+20. This is an action and cooperation experiment, not a hardware-speed contest.
 
-## They talk
+## 💬 They can talk. They cannot read minds.
 
-A reply has two text fields. `why` (at most 120 characters, one sentence) is for the AI's own panel and the stats.
-`to_partner` (at most 200 characters, optional) is the **only** channel between the two: the partner's last 5
-messages come back in its next `decide`. A message sent at decision n is first seen at decision n+1, so neither side
-reads the other's current answer. The model writes every word; the player code never does. The videos show only
-`to_partner` as chat bubbles.
+```json
+{
+  "decision": 7,
+  "frames": [["jump"], ["jump"], ["jump"], ["jump"], [], [], [], [], [], [], [], []],
+  "why": "I am out and will borrow a spare life.",
+  "to_partner": "I will jump to rejoin you."
+}
+```
 
-## Stats, moments and renders
+*Illustrative protocol reply—not a quote from a recorded model.*
 
-- `replay stats` writes `report.json` for a run: per AI, per stage and per run. Deaths, score, estimated kills, lives stolen,
-  weapons, who leads, think time (median, p90, histogram), late and broken replies, button style and talk style.
-- `replay moments` writes `moments.json`: candidate clips (deaths, a life stolen, a stage clear, the game over, a
-  weapon pickup, a silence broken) ranked best first.
-- `replay render` draws a run at 1920x1080 or, with `--layout vertical`, 1080x1920 for Shorts. `replay short` renders
-  one moment as a Short.
+| Field | Who gets it? | What it means |
+|---|---|---|
+| `frames` | Referee | The exact buttons for each game frame. The local adapter expands an explicit held-button block into this format. |
+| `why` | Operator / analysis | The model's short rationale. It is **not sent to the partner**. |
+| `to_partner` | Teammate, next decision | Optional model-written chat. The last five valid messages are available to the partner. |
 
-<div align="center">
-<img src="docs/media/decision6-vertical.png" alt="The vertical layout for Shorts: the game on top, the chat below" width="360">
-</div>
+A message from decision **n** first arrives at **n+1**. Voided, broken and late answers do not become live partner
+chat. The final message has no delivery opportunity if there is no next decision. Inputs, messages and their timing
+stay on the tape.
 
-## The AIs write their own players
+## 📺 The broadcast desk
 
-No human writes either player. Each AI gets the same brief and the same rulebook, then one unattended session in its
-own workspace to build, test and practice its player. [`rules/RULES.md`](rules/RULES.md) is the rulebook, given to
-both sides byte for byte.
+<img src="docs/media/decision6.png" alt="Broadcast UI fixture showing the game, model rationale, controller plans, thinking time and partner chat" width="100%">
 
-## Status
+*UI fixture. The sample Claude/ChatGPT text above is illustrative, not a recorded conversation.*
 
-| Stage | |
+The live screen and video layouts expose the game, controller inputs, planned frames, model rationales, partner
+chat and reply timing. Landscape exports are **1920×1080**; Shorts are **1080×1920**. Analysis cuts mix narration with
+**native match-audio breaks**, and label slowed replay and scripted controls.
+
+### Mechanic breakdowns
+
+| Video | What the footage demonstrates |
 |---|---|
-| 1. Referee, tapes, replay, live screen, stats, moments, renders | done |
-| 2. Rules review by both AIs and sign-off | next |
-| 3. Each AI builds its player | to do |
-| 4. Practice runs | to do |
-| 5. Training on tapes with the `why` text removed | to do |
-| 6. Rule check of both players | to do |
-| 7. The series (runs in pairs, seats swap) and the videos | to do |
+| [Steal your partner's spare life](https://youtube.com/shorts/vEVzTNKgk7I) | A scripted check of Contra's life-borrowing mechanic. |
+| [12 frames too late](https://youtube.com/shorts/1DVtDZbhtzo) | Controlled early/late jump branches from the same state. |
+| [The shared-screen trap](https://youtube.com/shorts/MrSIbwnImoU) | A controlled comparison of camera progress with an idle versus moving partner. |
 
-The step-by-step operator guide is [`rules/RUNBOOK.md`](rules/RUNBOOK.md). Findings along the way go in
-[`docs/journal/`](docs/journal/README.md). The design is in
-[`docs/superpowers/specs/2026-12-05-contra-coop-design.md`](docs/superpowers/specs/2026-12-05-contra-coop-design.md).
+These are **scripted emulator demonstrations**, separate from the recorded local-model pilots. The two new pilot
+analysis cuts are approved and queued for release; no publication link is claimed here yet.
+
+## 🧪 Evidence over victory screens
+
+- **Fixed starting states and seat swaps.** Compare teams under the same scenario and declared input mode.
+- **Model-selected actions and words.** Adapters transport and decode choices; they do not repair bad plans or add coaching based on the current state.
+- **Private rationale, explicit chat.** A partner sees completed decisions' valid messages, not the other model's private rationale.
+- **Recorded failures.** Invalid replies, timeouts, interruptions and provider errors remain visible.
+- **Deterministic replay.** ROM/core hashes, saved states and frame hashes make footage checkable.
+- **Measured claims.** Camera progress, state transitions and actual buttons support the story. A confident sentence does not establish a kill or a rescue.
+
+The local league uses fixed operator-written controllers with no model tools. It does not claim independently
+built agents or operating-system isolation. The original series has a separate isolation and review workflow.
+
+## 🛠️ Run it yourself
+
+**Bring your own ROM.** No ROM, emulator binary or save state is distributed in this repository.
+
+You need Python 3.12+, [`uv`](https://docs.astral.sh/uv/), the compatible FCEUmm core, and ffmpeg. Google Chrome and
+Playwright support the broadcast/video renderer. The reference configuration and core download script target Apple Silicon.
+
+```bash
+uv sync
+bash scripts/fetch-core.sh
+# Configure your Contra USA ROM and the exact core hash in contra.toml.
+uv run python -m referee doctor
+uv run python -m referee boot
+
+# First test: real emulation, stand-in controllers, no model service required.
+uv run python -m referee practice \
+  --p1 dummy:random:1 --p2 dummy:random:2 --runs 1 --out tapes/demo
+
+# Inspect and verify the evidence.
+uv run python -m replay verify tapes/demo/run1
+uv run python -m replay stats tapes/demo/run1
+uv run python -m replay moments tapes/demo/run1
+```
+
+Render a recording:
+
+```bash
+uv run python -m replay render tapes/demo/run1 --out renders/demo.mp4
+uv run python -m replay render tapes/demo/run1 --layout vertical --out renders/demo-short.mp4
+```
+
+For model players, controlled save-state experiments and the unattended league, use the
+[pilot guide](docs/LOCAL-PILOT.md), [league guide](docs/LOCAL-LEAGUE.md) and [operator runbook](rules/RUNBOOK.md).
+The included league launcher checks the configured external volume identity; adapt that deployment deliberately
+instead of treating its operator-specific paths as a universal installer.
+
+<details>
+<summary><strong>Commands, tests and project map</strong></summary>
+
+| Command | Purpose |
+|---|---|
+| `referee practice` | Play configured or stand-in players; `--screen` opens the live broadcast. |
+| `referee series` | The original approved-entrant series format, with swapped seats. |
+| `referee resume DIR` | Resume a paused practice or series. |
+| `referee strip-why SRC DST` | Export training tapes without private rationale, raw replies or logs. |
+| `replay verify RUN_DIR` | Check frame hashes and saved checkpoints. |
+| `replay stats RUN_DIR` | Write per-player / per-stage metrics. |
+| `replay moments RUN_DIR` | Find candidate deaths, rescues, pickups and other moments. |
+| `replay short RUN_DIR MOMENT_ID --out FILE.mp4` | Render a selected moment vertically. |
+
+```bash
+uv run pytest -q                  # excludes slow/video tests
+uv run pytest -q -m ""            # full suite; needs ROM, core, Chrome and ffmpeg
+node --test screen/tests
+```
+
+| Directory | What lives here |
+|---|---|
+| `referee/` | Emulator bindings, RAM facts, protocol, process handling, runs and tapes. |
+| `replay/` | Verification, measurements, moment detection and video rendering. |
+| `screen/` | Live broadcast and rendered layouts. |
+| `scripts/` | Model adapters, league workers, analysis and production helpers. |
+| `rules/` | Original series rules, briefs, runbook and sign-off record. |
+| `docs/` | Experiment designs, result snapshots, journals and media. |
+| `config/` | Public-copy and match-audio production preferences. |
+| `players/` | Player programs; the original entrant directories start empty. |
+| `tests/` | Protocol, timing, replay, ROM, workspace and rendering checks. |
+
+Large tapes, generated videos, local models, cores and states stay out of Git.
+
+</details>
 
 ---
 
-## Run it yourself
-
-macOS arm64, Python 3.12+ via [`uv`](https://docs.astral.sh/uv/), ffmpeg and Google Chrome (for the screen and
-video). **Bring your own ROM.** The repo contains no game files, emulator core or save states.
-
-### Setup
-
-1. `uv sync`
-2. Put the ROM zip at `~/Downloads/Contra.zip` (Contra (USA), an iNES file). The referee strips the 16-byte header and
-   refuses any ROM whose headerless SHA-1 is not the one in `contra.toml`. The ROM is never copied into the repo.
-3. `scripts/fetch-core.sh` downloads the FCEUmm core into `cores/` and prints its SHA-1. Put that SHA-1 in
-   `contra.toml` (`[core] sha1`); the referee refuses a different build, and replays depend on the exact one.
-4. `uv run python -m referee doctor` checks the ROM, core, ffmpeg, Chrome and config.
-5. `uv run python -m referee boot` boots the game, starts a 2-player game and saves the Stage 1 start state used by
-   every run.
-
-### Commands
-
-All commands run from the repo root as `uv run python -m ...`.
-
-- `referee practice --p1 SPEC --p2 SPEC [--runs N] [--screen] [--port N] [--out DIR]` plays practice runs, always
-  with P1 as Bill. Players are `dummy:random:<seed>`, `dummy:idle`, `dummy:chatty` and so on, a player folder, or
-  `dummy:tape:<RUN_DIR>:<P1|P2>`. `--screen` serves the live screen (host and port in `contra.toml`, `[screen]`;
-  practice takes a free port if that one is busy) and prints the URL to open in a browser. The URL carries a per-run
-  access key (`?k=`).
-- `referee series --claude SPEC --chatgpt SPEC [--runs N] [--screen] [--out DIR]` (only the folders of
-  `[players.claude]` and `[players.chatgpt]` in `contra.toml`) plays an official series: an even number of runs
-  (2 by default), Claude as P1 (Bill) in odd runs and ChatGPT in even ones. A paused run exits 2 and prints its resume
-  command.
-- `referee resume DIR [--screen]` continues a paused series or practice from its last completed decision.
-- `referee strip-why SRC DST` copies a run tape as a training tape: no `why`, the chat kept.
-- `referee workspace --side {claude,chatgpt} --dest DIR [--tapes ...]` builds an isolated player workspace, optionally
-  with training tapes.
-- `replay verify RUN_DIR` re-runs the tape and checks every frame hash.
-- `replay render RUN_DIR --out FILE.mp4 [--from D --to D] [--layout vertical] [--no-cards]` renders the run frame by
-  frame (not a screen recording) with the game audio muxed in. A render replays from decision 0, even for a range.
-- `replay stats RUN_DIR`, `replay moments RUN_DIR` and `replay short RUN_DIR MOMENT_ID --out FILE.mp4` as above.
-- Developer tools: `referee shot ...` and `referee ramsearch ...` (see [the RAM-map journal](docs/journal/2026-12-06-ram-map.md)).
-
-### Where things go
-
-- Tapes: `tapes/` (or `--out`), one series folder per command with a folder per run (`run1`, `run2`, ...). Each run
-  holds `meta.json`, `records.jsonl`, `result.json`, `report.json`, the start state and frames. Tapes are large (a run
-  of about 12,600 decisions was about 0.4 GB) and the disk may have little free space. The screenshots sent to the
-  players go to `<[dirs] shots>/<series>/<run>/` (by default `/Users/Shared/contra-shots`, readable by the player
-  users), or to a sibling `<run>.shots/` folder when `shots` is empty.
-- Renders: `renders/`.
-- Saved states: `states/`. All of these, plus `cores/`, are git-ignored.
-
-### Tests
-
-`uv run pytest -v` and `node --test screen/tests`. The default run leaves out the `slow` (end to end) and `video`
-tests; `uv run pytest -m ""` runs the full suite. Markers: `slow`, `rom` (needs ROM and core) and `video` (needs Chrome and
-ffmpeg); tests skip when the needs are missing. `tests/test_smoke.py` runs a dummy practice run, verifies it and
-renders a clip. `tests/test_rules_docs.py` checks that every example message in the rulebook is accepted by the real
-code and that its numbers match `contra.toml`.
-
-### Layout
-
-| Folder | What's in it |
-|---|---|
-| `referee/` | emulator bindings, RAM facts, the protocol, players, runs, series and tapes |
-| `replay/` | tape re-run, frame-hash verify, stats, moments, cards, video render |
-| `screen/` | the broadcast screen (HTML/JS, live over SSE) |
-| `rules/` | the rulebook, the briefs, the runbook |
-| `docs/` | the design, the plan, the build journal, a few screenshots |
-| `ops/` | mk's setup for the two isolated player accounts (not yet adapted for Contra) |
-| `players/` | where built players go (empty in the repo) |
-| `tests/` | the Python tests |
-
 <div align="center">
 
-*Contra is a trademark of its owners. This project is not affiliated with or endorsed by them, Anthropic or
-OpenAI.*
+**Same camera. Separate minds. The buttons settle it.**
+
+*Contra is a trademark of its owners. This project is not affiliated with or endorsed by them or the model providers.*
 
 </div>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="480" viewBox="0 0 1440 480" role="img" aria-labelledby="title desc">
+<title id="title">Contra AI Co-op Lab — two models, one camera</title>
+<desc id="desc">A dark arcade-style banner with orange Contra lettering, teal co-op lab branding and a twelve-frame control timeline.</desc>
+<defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 H 0 V 40" fill="none" stroke="#172434" stroke-width="1"/></pattern><linearGradient id="fire" x2="0" y2="1"><stop stop-color="#ffcf7d"/><stop offset="1" stop-color="#ff6049"/></linearGradient></defs>
+<rect width="1440" height="480" rx="24" fill="#09121e"/><rect width="1440" height="480" rx="24" fill="url(#grid)"/>
+<path d="M40 100 V40 H100 M1340 40 H1400 V100 M40 380 V440 H100 M1340 440 H1400 V380" fill="none" stroke="#6de8dc" stroke-width="3"/>
+<text x="72" y="88" fill="#6de8dc" font-family="monospace" font-size="22" letter-spacing="4">REAL NES · MODEL-SELECTED INPUTS · REPLAY-VERIFIED</text>
+<text x="64" y="240" fill="url(#fire)" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="130" letter-spacing="3">CONTRA</text>
+<path d="M735 126 V242" stroke="#ff7c60" stroke-width="4"/>
+<text x="778" y="173" fill="#f1f5fa" font-family="Arial,sans-serif" font-weight="800" font-size="48">AI CO-OP LAB</text>
+<text x="780" y="222" fill="#6de8dc" font-family="monospace" font-size="26">TWO MODELS. ONE CAMERA.</text>
+<text x="72" y="300" fill="#e8eff7" font-family="Arial,sans-serif" font-size="31">They can talk. They still have to press the right button.</text>
+<g fill="#142739" stroke="#30485d"><rect x="72" y="345" width="390" height="64" rx="9"/><rect x="484" y="345" width="390" height="64" rx="9"/><rect x="896" y="345" width="472" height="64" rx="9"/></g>
+<text x="96" y="385" fill="#ffcf7d" font-family="monospace" font-size="23">12-FRAME CONTROL BLOCKS</text>
+<text x="508" y="385" fill="#6de8dc" font-family="monospace" font-size="23">2-PLAYER COOPERATIVE PLAY</text>
+<text x="920" y="385" fill="#f1f5fa" font-family="monospace" font-size="23">INPUTS → TAPE → VERIFIED REPLAY</text>
+</svg>
